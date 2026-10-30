@@ -110,6 +110,10 @@ def run_light_migrations(db) -> None:
             _agregar_columna(db, "ventas", "anulada_por", "VARCHAR(255)")
             # Quién cobró (cajas y visibilidad por usuario).
             _agregar_columna(db, "ventas", "usuario_id", "INTEGER")
+            _agregar_columna(db, "ventas", "motivo_anulacion", "VARCHAR(255)")
+            # Cobro en efectivo: con cuánto pagó el cliente y el vuelto.
+            _agregar_columna(db, "ventas", "paga_con", "NUMERIC")
+            _agregar_columna(db, "ventas", "vuelto", "NUMERIC")
 
         # --- licencia: código firmado + series anti-repetición ---
         if "licencia" in tablas:
