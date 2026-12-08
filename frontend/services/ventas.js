@@ -14,6 +14,7 @@
  */
 import { api } from './api.js';
 import { mostrarAlerta } from './ui.js';
+import { fechaServidor } from './fechas.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -22,13 +23,15 @@ const money = (n) =>
 
 /** Formatea una fecha ISO a DD/MM/AAAA en hora local. */
 function fechaLocal(iso) {
-  const d = new Date(iso);
+  const d = fechaServidor(iso);
+  if (!d) return '—';
   return d.toLocaleDateString('es-CL', { day: '2-digit', month: '2-digit', year: 'numeric' });
 }
 
 /** Formatea una hora (hh:mm) en hora local. */
 function horaLocal(iso) {
-  const d = new Date(iso);
+  const d = fechaServidor(iso);
+  if (!d) return '—';
   return d.toLocaleTimeString('es-CL', { hour: '2-digit', minute: '2-digit' });
 }
 
@@ -156,7 +159,7 @@ function renderPorFecha(ventas) {
   // Agrupar por clave de fecha local (YYYYMMDD) manteniéndolas en orden de aparición.
   const grupos = new Map();
   for (const v of ventas) {
-    const d = new Date(v.fecha);
+    const d = fechaServidor(v.fecha);
     const clave = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
     if (!grupos.has(clave)) grupos.set(clave, []);
     grupos.get(clave).push(v);

@@ -4,16 +4,23 @@
  */
 import { api } from './api.js';
 import { mostrarAlerta, esc } from './ui.js';
+import { fechaServidor, fechaHoraLocal } from './fechas.js';
 
 const $ = (id) => document.getElementById(id);
 
 const money = (n) =>
   new Intl.NumberFormat('es-CL', { style: 'currency', currency: 'CLP' }).format(n || 0);
 
-const fmtDate = (iso) => {
-  if (!iso) return '—';
-  const d = new Date(iso);
-  return d.toLocaleString('es-CL', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+const fmtDate = fechaHoraLocal;
+
+/** Monto con signo delante del símbolo: "-$200" (no "$-200") y, si se pide, "+$500". */
+function conSigno(n, mostrarMas = false) {
+  if (n < 0) return `-${money(Math.abs(n))}`;
+  return `${mostrarMas && n > 0 ? '+' : ''}${money(n)}`;
+}
+
+const METODO_LABEL = {
+  efectivo: 'Efectivo', tarjeta: 'Tarjeta', transferencia: 'Transferencia', otro: 'Otro', mixto: 'Mixto',
 };
 
 // Estado en memoria del último resumen de caja (para el cálculo del cierre).
@@ -61,10 +68,14 @@ function renderEstado(abierta) {
 function actualizarPanelInicial() {
   const inicial = Number(ultimoResumen?.monto_inicial ?? 0);
   const ventas = Number(ultimoResumen?.ventas_efectivo ?? 0);
+  const ingresos = Number(ultimoResumen?.ingresos_manuales ?? 0);
+  const egresos = Number(ultimoResumen?.egresos_manuales ?? 0);
   const esperado = Number(ultimoResumen?.total_esperado ?? 0);
   if ($('texto-ecuacion')) {
+    // La cuenta muestra TODOS los términos que usa el backend; antes omitía los
+    // movimientos manuales y no cerraba ("$1.000 + $0 = $800").
     $('texto-ecuacion').textContent =
-      `${money(inicial)} (inicial) + ${money(ventas)} (ventas efectivo) = ${money(esperado)} (total esperado)`;
+      `${money(inicial)} (inicial) + ${money(ventas)} (ventas en efectivo) + ${money(ingresos)} (ingresos) − ${money(egresos)} (egresos) = ${money(esperado)} (total esperado)`;
   }
 }
 
@@ -76,7 +87,7 @@ function renderResumen(resumen) {
   if ($('fin-inicial')) $('fin-inicial').textContent = money(resumen.monto_inicial);
   $('fin-ventas').textContent = money(resumen.ventas_efectivo);
   $('fin-ingresos').textContent = money(resumen.ingresos_manuales);
-  $('fin-egresos').textContent = money(-resumen.egresos_manuales);
+  $('fin-egresos').textContent = conSigno(-Number(resumen.egresos_manuales || 0));
   $('fin-esperado').textContent = money(resumen.total_esperado);
   // Fila informativa de Cuenta Corriente (se oculta si no hubo crédito en el turno).
   const credito = Number(resumen.ventas_credito || 0);
@@ -96,14 +107,14 @@ function renderResumen(resumen) {
     tbody.innerHTML = '<tr><td colspan="5" class="text-center text-pos-text-body/70 py-6">Sin movimientos en el turno.</td></tr>';
     return;
   }
-  movs.sort((a, b) => new Date(a.fecha) - new Date(b.fecha)).forEach((m) => {
+  movs.sort((a, b) => fechaServidor(a.fecha) - fechaServidor(b.fecha)).forEach((m) => {
     const tr = document.createElement('tr');
     tr.innerHTML = `
       <td><span class="badge ${m.tipo === 'ingreso' ? 'badge-primary' : 'badge-danger'}">${esc(m.tipo)}</span></td>
       <td>${esc(m.concepto || '—')}</td>
-      <td>${esc(m.metodo_pago || '—')}</td>
+      <td>${esc(METODO_LABEL[m.metodo_pago] || m.metodo_pago || '—')}</td>
       <td>${fmtDate(m.fecha)}</td>
-      <td class="text-right font-semibold ${m.tipo === 'ingreso' ? '' : 'text-pos-danger'}">${m.tipo === 'ingreso' ? '+' : '-'}${money(m.monto)}</td>`;
+      <td class="text-right font-semibold ${m.tipo === 'ingreso' ? '' : 'text-pos-danger'}">${conSigno(m.tipo === 'ingreso' ? Number(m.monto) : -Number(m.monto), true)}</td>`;
     tbody.appendChild(tr);
   });
 }
@@ -228,8 +239,8 @@ function prepararConfirmacion() {
       <tbody class="divide-y divide-pos-secondary/30 text-sm">
         <tr><td class="py-2 text-pos-text-body/80">Fondo inicial</td><td class="py-2 text-right font-medium text-pos-text-head">${money(r.inicial)}</td></tr>
         <tr><td class="py-2 text-pos-text-body/80">Ventas en efectivo del turno</td><td class="py-2 text-right font-medium text-pos-text-head">${money(r.ventas)}</td></tr>
-        <tr><td class="py-2 text-pos-text-body/80">Ingresos manuales</td><td class="py-2 text-right font-medium text-pos-text-head">+ ${money(r.ingresos)}</td></tr>
-        <tr><td class="py-2 text-pos-text-body/80">Egresos manuales</td><td class="py-2 text-right font-medium text-pos-danger">- ${money(r.egresos)}</td></tr>
+        <tr><td class="py-2 text-pos-text-body/80">Ingresos en efectivo</td><td class="py-2 text-right font-medium text-pos-text-head">${conSigno(r.ingresos, true)}</td></tr>
+        <tr><td class="py-2 text-pos-text-body/80">Egresos en efectivo</td><td class="py-2 text-right font-medium text-pos-danger">${conSigno(-r.egresos)}</td></tr>
         ${filaCredito}
         <tr class="border-t border-pos-secondary/50 bg-pos-secondary/20"><td class="py-2 font-bold text-pos-text-head">Total esperado en caja</td><td class="py-2 text-right font-bold text-pos-primary">${money(r.esperado)}</td></tr>
         <tr><td class="py-2 text-pos-text-body/80">Efectivo real contado</td><td class="py-2 text-right font-medium text-emerald-600 dark:text-emerald-400">${money(r.real)}</td></tr>

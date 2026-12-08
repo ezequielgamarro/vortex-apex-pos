@@ -76,6 +76,11 @@ document.addEventListener('DOMContentLoaded', async () => {
   // ---------------------------------------------------------------
   try {
     const estado = await api.licenciaEstado();
+    // El título dice lo que pasó de verdad: antes decía "Licencia vencida"
+    // también cuando el proveedor la había suspendido.
+    const TITULOS = { suspendida: 'Licencia suspendida', vencida: 'Licencia vencida' };
+    const tituloEl = document.getElementById('bloqueo-titulo');
+    if (tituloEl) tituloEl.textContent = TITULOS[estado.estado] || 'Acceso bloqueado';
     msjEl.textContent = estado.mensaje ||
       'El acceso al sistema ha sido suspendido por falta de pago.';
     if (estado.contacto) {

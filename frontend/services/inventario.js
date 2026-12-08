@@ -408,7 +408,7 @@ function calcularPrecioSugerido() {
   const hint = $('sugerencia-precio');
   if (hint) {
     if (sugerido !== null && ap > 0 && Math.abs(ap - sugerido) > 0.009) {
-      hint.textContent = `Precio según Costo + Margen: ${money(sugerido)}. Puedés dejarlo así o corregirlo (override manual).`;
+      hint.textContent = `Precio según Costo + Margen: ${money(sugerido)}. Podés dejarlo así o corregirlo a mano.`;
     } else if (sugerido !== null && ap <= 0) {
       hint.textContent = `Con Costo ${money(costo)} y margen ${margen}% el precio sugerido es ${money(sugerido)}. Se aplicará al guardar si no lo pisás.`;
     } else {
@@ -426,6 +426,20 @@ function autocalcularPrecio() {
   if (costo > 0 && margen >= 0) {
     $('prod-precio').value = (costo + (costo * margen) / 100).toFixed(2);
   }
+  calcularPrecioSugerido();
+}
+
+/** Margen % que resulta de un precio y un costo; null si no hay costo. */
+function margenDe(precio, costo) {
+  if (!(costo > 0) || !(precio > 0)) return null;
+  return Math.round(((precio - costo) / costo) * 10000) / 100;
+}
+
+/** Si el cajero escribe el precio a mano, el margen acompaña al precio.
+ *  Antes el margen quedaba con el valor viejo (o 0) y se guardaba mal. */
+function recalcularMargen() {
+  const m = margenDe(Number($('prod-precio')?.value || 0), Number($('prod-costo')?.value || 0));
+  if (m !== null && $('prod-margen')) $('prod-margen').value = m;
   calcularPrecioSugerido();
 }
 
@@ -564,7 +578,7 @@ async function guardar(e) {
     tipo_unidad: $('prod-tipo').value || 'unidad',
     precio,
     costo: Number($('prod-costo').value || 0),
-    porcentaje_ganancia: Number($('prod-margen').value || 0),
+    porcentaje_ganancia: margenDe(precio, Number($('prod-costo').value || 0)) ?? Number($('prod-margen').value || 0),
     stock: Number($('prod-stock').value || 0),
     stock_minimo: Number($('prod-stock-min').value || 0),
     descripcion: $('prod-descripcion').value.trim() || null,
@@ -753,7 +767,7 @@ async function init() {
   if (inpCosto) inpCosto.addEventListener('input', autocalcularPrecio);
   if (inpMargen) inpMargen.addEventListener('input', autocalcularPrecio);
   const inpPrecio = $('prod-precio');
-  if (inpPrecio) inpPrecio.addEventListener('input', calcularPrecioSugerido);
+  if (inpPrecio) inpPrecio.addEventListener('input', recalcularMargen);
 
   // Unidad de venta: reevalúa el sub-bloque de variantes de impresión
   // (librería/servicio) en cada cambio (Single Source: aplicarVariantesImpresion).
