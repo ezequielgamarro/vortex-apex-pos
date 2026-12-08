@@ -16,6 +16,7 @@ import app.models  # noqa: F401  (efecto secundario intencional: registrar tabla
 from app.config import settings
 from app.database import Base, engine
 from app.dependencies import AuthError
+from app.services import errores
 from app.routers import (
     productos,
     ventas,
@@ -181,6 +182,25 @@ async def auth_error_handler(request: Request, exc: AuthError):
         status_code=exc.status_code,
         content={"detail": exc.detalle},
     )
+
+
+# Errores de negocio de los servicios → código HTTP. Un tipo nuevo de error se
+# agrega a este mapa, sin tocar los servicios ni los routers.
+_STATUS_ERROR_NEGOCIO = {
+    errores.DatoInvalido: 400,
+    errores.SinPermiso: 403,
+    errores.NoEncontrado: 404,
+    errores.Conflicto: 409,
+    errores.NoProcesable: 422,
+}
+
+
+@app.exception_handler(errores.ErrorDeNegocio)
+async def error_de_negocio_handler(request: Request, exc: errores.ErrorDeNegocio):
+    status_code = next(
+        (s for tipo, s in _STATUS_ERROR_NEGOCIO.items() if isinstance(exc, tipo)), 400
+    )
+    return JSONResponse(status_code=status_code, content={"detail": exc.detalle})
 
 
 # Manejador global de excepciones no controladas
