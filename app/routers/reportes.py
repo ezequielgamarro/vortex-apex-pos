@@ -13,6 +13,7 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.errors import detalle_error_interno
+from app.services.fechas import fin_dia_utc, inicio_dia_utc, inicio_mes_utc
 from app.database import get_db
 from app.dependencies import requiere_rol, UsuarioActual
 from app.models import Venta, VentaItem, Producto, Arqueo
@@ -43,13 +44,13 @@ _RANGO_MESES_DEFAULT = 6
 
 
 def _desde_dt(desde: date) -> datetime:
-    """Límite inferior (inicio del día) de un rango de fechas."""
-    return datetime.combine(desde, datetime.min.time())
+    """Límite inferior (inicio del día local, en UTC naive) de un rango."""
+    return inicio_dia_utc(desde)
 
 
 def _hasta_dt(hasta: date) -> datetime:
-    """Límite superior (fin del día) de un rango de fechas."""
-    return datetime.combine(hasta, datetime.max.time())
+    """Límite superior (fin del día local, en UTC naive) de un rango."""
+    return fin_dia_utc(hasta)
 
 
 def _rango_dias(n: int) -> List[str]:
@@ -223,12 +224,13 @@ def dashboard(
         # 2) Claves de periodo esperadas y cota inferior de fecha.
         if es_meses:
             claves = _rango_meses(n)
-            clave_expr = func.strftime("%Y-%m", Venta.fecha)
+            clave_expr = func.strftime("%Y-%m", Venta.fecha, "localtime")
         else:
             claves = _rango_dias(n)
-            clave_expr = func.strftime("%Y-%m-%d", Venta.fecha)
+            clave_expr = func.strftime("%Y-%m-%d", Venta.fecha, "localtime")
 
-        # Cota inferior como datetime naive (mismo criterio UTC naive del modelo).
+        # Cota inferior: inicio del periodo en hora local, pasado a UTC naive
+        # (las ventas se guardan en UTC naive y se agrupan en hora local).
         hoy = date.today()
         if es_meses:
             # Primer día del mes más antiguo del rango.
@@ -238,7 +240,7 @@ def dashboard(
             while m <= 0:
                 m += 12
                 y -= 1
-            desde = datetime(y, m, 1, 0, 0, 0)
+            desde = inicio_mes_utc(y, m)
         else:
             desde = _desde_dt(hoy - timedelta(days=n - 1))
 

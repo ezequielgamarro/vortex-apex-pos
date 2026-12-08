@@ -23,6 +23,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session, selectinload
 
 from app.errors import detalle_error_interno
+from app.services.fechas import fin_dia_utc, inicio_dia_utc
 from app.routers.arqueo import caja_abierta_de
 from app.database import get_db
 from app.dependencies import get_current_user, requiere_rol, UsuarioActual
@@ -335,11 +336,9 @@ def historial_ventas(
         if usuario.rol != "admin":
             query = query.filter(Venta.usuario_id == usuario.id)
         if fecha_desde:
-            _desde = datetime.combine(fecha_desde, datetime.min.time())
-            query = query.filter(Venta.fecha >= _desde)
+            query = query.filter(Venta.fecha >= inicio_dia_utc(fecha_desde))
         if fecha_hasta:
-            _hasta = datetime.combine(fecha_hasta, datetime.max.time())
-            query = query.filter(Venta.fecha <= _hasta)
+            query = query.filter(Venta.fecha <= fin_dia_utc(fecha_hasta))
         if cliente:
             query = query.filter(Venta.cliente.ilike(f"%{cliente}%"))
         return query.order_by(Venta.fecha.desc()).all()
