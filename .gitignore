@@ -16,6 +16,10 @@ tools_licencia/*.key
 # (La privada, tools_licencia/vortex_private.key, y secret.key siguen ignoradas.)
 !app/licencia_public.key
 
+# Registro LOCAL de emisiones de licencia (tools_licencia/generar_licencia.py):
+# nombres y huellas de clientes reales, no va al repo.
+tools_licencia/registro_emisiones.csv
+
 # Python
 __pycache__/
 *.py[cod]

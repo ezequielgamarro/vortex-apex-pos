@@ -127,9 +127,16 @@ def _get_o_crear(db: Session) -> Licencia:
     return lic
 
 
-# Resultado de verificar el código guardado: (vence, gracia) | None (sin código
-# o sin llave pública: se usan las columnas) | _INVALIDA (firma/huella no valen).
+# Resultado de verificar el código guardado:
+#   (vence, gracia)  -> código mensual (VX1/VX2) válido.
+#   _PERPETUA        -> código perpetuo (VXP) válido: sin vencimiento, pero
+#                        porque la FIRMA lo dice, nunca porque una columna de
+#                        la base esté en NULL (ver `evaluar`).
+#   None             -> sin código guardado, o sin llave pública: se usan las
+#                        columnas (caso normal: demo recién creada).
+#   _INVALIDA         -> hay un código guardado pero la firma/huella ya no valen.
 _INVALIDA = "invalida"
+_PERPETUA = "perpetua"
 _cache_vigencia: dict[tuple[str, str], object] = {}
 
 
@@ -150,7 +157,10 @@ def _vigencia_firmada(lic: Licencia):
     except LlavePublicaNoDisponible:
         return None  # sin llave no se puede verificar: se usan las columnas
     res = verificar_licencia(publica, codigo, huellas_aceptadas(clave[1]))
-    if res.valido:
+    if res.valido and res.fecha_vencimiento is None:
+        # Licencia perpetua (VXP): la firma es la única fuente de verdad.
+        valor = _PERPETUA
+    elif res.valido:
         valor = (
             datetime.combine(res.fecha_vencimiento, datetime.min.time()),
             int(res.dias_gracia or 0),
@@ -215,13 +225,9 @@ def evaluar(db: Session, persistir_ping: bool = False) -> EstadoLicencia:
                 "nuevo a tu proveedor. Tus datos están a salvo."
             ),
         )
-    if isinstance(vigencia, tuple):
-        vence, gracia = vigencia
-    else:
-        vence, gracia = lic.fecha_vencimiento, int(lic.dias_gracia or 0)
-
-    if vence is None:
-        # Sin vencimiento definido: no se bloquea (evita falsos positivos).
+    if vigencia == _PERPETUA:
+        # Licencia de pago único (VXP), confirmada por la firma en cada
+        # evaluación: no depende de ninguna columna editable de la base.
         return EstadoLicencia(
             cliente_id=lic.cliente_id,
             estado="activa",
@@ -230,7 +236,35 @@ def evaluar(db: Session, persistir_ping: bool = False) -> EstadoLicencia:
             fuente_hora=fuente.fuente,
             fecha_vencimiento=None,
             dias_restantes=None,
-            mensaje="Licencia activa sin fecha de vencimiento.",
+            mensaje="Licencia activa (pago único, sin vencimiento).",
+        )
+
+    if isinstance(vigencia, tuple):
+        vence, gracia = vigencia
+    else:
+        vence, gracia = lic.fecha_vencimiento, int(lic.dias_gracia or 0)
+
+    if vence is None:
+        # AGUJERO CERRADO: acá solo se llega sin código guardado (o sin llave
+        # pública) y con la columna `fecha_vencimiento` en NULL. Eso nunca lo
+        # produce el programa (la demo siempre se crea con una fecha; una
+        # activación real siempre guarda un código). Que la columna esté en
+        # NULL en este punto es editar la base a mano, así que NO se trata
+        # como "sin vencimiento": se bloquea. La única licencia sin
+        # vencimiento legítima es la perpetua (rama `_PERPETUA` arriba),
+        # que se valida por FIRMA, no por esta columna.
+        return EstadoLicencia(
+            cliente_id=lic.cliente_id,
+            estado="vencida",
+            bloqueada=True,
+            fecha_actual=fecha_actual,
+            fuente_hora=fuente.fuente,
+            fecha_vencimiento=None,
+            dias_restantes=None,
+            mensaje=(
+                "No se encontró una licencia válida para esta instalación. "
+                "Activá un código de licencia. Tus datos están a salvo."
+            ),
         )
 
     delta = vence - fecha_actual

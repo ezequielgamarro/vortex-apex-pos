@@ -30,6 +30,7 @@ from app.services.licencia_firma import (  # noqa: E402
     calcular_huella,
     firmar_alta,
     firmar_licencia,
+    firmar_perpetua,
     firmar_recuperacion,
     verificar_alta,
     verificar_licencia,
@@ -273,6 +274,72 @@ def test_borrar_la_licencia_no_regala_otra_demo(client, admin, llaves):
             ancla.write_text(ancla_original, encoding="utf-8")
     # Se deja una licencia firmada vigente para el resto de las pruebas.
     assert _activar(client, admin, firmar_licencia(llaves, "demo", _huella(), FUTURO, serie=10**10)).status_code == 200
+
+
+# ---------------------------------------------------------------------------
+# Licencia perpetua (VXP, pago único): sin vencimiento y agujero cerrado
+# ---------------------------------------------------------------------------
+def test_licencia_perpetua_sin_vencimiento_y_atada_a_la_huella(llaves):
+    publica = llaves.public_key()
+    huella = calcular_huella("demo")
+
+    perpetua = firmar_perpetua(llaves, "demo", huella, serie=777001)
+    assert perpetua.startswith("VXP.")
+    r = verificar_licencia(publica, perpetua, huella)
+    assert r.valido and r.fecha_vencimiento is None and r.serie == 777001
+
+    # No se puede reinterpretar como licencia mensual cambiando el prefijo:
+    # el tipo ("per") va dentro de lo firmado.
+    assert not verificar_licencia(publica, "VX2." + perpetua.split(".", 1)[1], huella).valido
+
+    # Para otra máquina no vale.
+    ajena = "POS-DEADBEEF11112222-DEMO"
+    otra = firmar_perpetua(llaves, "demo", ajena, serie=777002)
+    assert not verificar_licencia(publica, otra, huella).valido
+
+
+def test_licencia_perpetua_se_activa_y_el_bypass_de_la_base_queda_cerrado(client, admin, llaves):
+    h = _huella()
+    serie_base = 10**11  # mayor que cualquier serie usada antes en este módulo
+
+    # Activar con un código perpetuo deja la licencia activa, sin vencimiento.
+    perpetua = firmar_perpetua(llaves, "demo", h, serie=serie_base)
+    r = _activar(client, admin, perpetua)
+    assert r.status_code == 200, r.text
+    est = _estado(client, admin)
+    assert est["bloqueada"] is False
+    assert est["fecha_vencimiento"] is None
+
+    # AGUJERO CERRADO: antes, vaciar `codigo_activacion` y poner
+    # `fecha_vencimiento = NULL` a mano en SQLite dejaba la licencia "activa
+    # sin vencimiento" para siempre, sin ningún código firmado detrás. Ahora
+    # la ausencia de código + columna en NULL se trata como licencia
+    # faltante (bloquea), no como perpetua.
+    db = SessionLocal()
+    try:
+        lic = db.query(Licencia).first()
+        lic.codigo_activacion = ""
+        lic.fecha_vencimiento = None
+        lic.dias_gracia = 0
+        db.commit()
+    finally:
+        db.close()
+    est2 = _estado(client, admin)
+    assert est2["bloqueada"] is True
+    assert est2["fecha_vencimiento"] is None
+
+    # Reactivar con un código perpetuo (más nuevo) vuelve a dejarla activa:
+    # la única forma legítima de "sin vencimiento" es la firma.
+    perpetua2 = firmar_perpetua(llaves, "demo", h, serie=serie_base + 1)
+    r2 = _activar(client, admin, perpetua2)
+    assert r2.status_code == 200, r2.text
+    assert _estado(client, admin)["bloqueada"] is False
+
+    # Se deja una licencia mensual vigente para el resto de las pruebas del
+    # módulo (varias asumen una licencia con vencimiento futuro).
+    assert _activar(
+        client, admin, firmar_licencia(llaves, "demo", h, FUTURO, serie=serie_base + 2)
+    ).status_code == 200
 
 
 # ---------------------------------------------------------------------------

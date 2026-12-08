@@ -21,6 +21,12 @@ TIPOS DE CÓDIGO (todos `<PREFIJO>.<payload_b64url>.<firma_b64url>`):
        payload: {h: hash de huella, v: vence AAAAMMDD, g: días de gracia}
   VX2  Licencia con número de serie (anti-repetición).
        payload: {t:"lic", h, v, g, n: serie entera creciente}
+  VXP  Licencia PERPETUA (pago único, sin vencimiento).
+       payload: {t:"per", h, n: serie entera creciente}. A propósito NO lleva
+       `v` ni `g`: la ausencia de vencimiento está en el TIPO FIRMADO, no en
+       una columna de la base que el cliente pueda editar. `evaluar()` en
+       `licencia_service.py` solo trata una licencia como "sin vencimiento"
+       cuando este código verifica; nunca por una columna vacía.
   VXA  Alta del primer administrador de un comercio.
        payload: {t:"alta", h, r: rubro, n: n° de emisión, c: cliente_id (opcional)}
   VXR  Recuperación de contraseña del administrador.
@@ -62,6 +68,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import (
 # Prefijos de tipo de código.
 PREFIJO_VX = "VX1"  # licencia (original)
 PREFIJO_VX2 = "VX2"  # licencia con número de serie
+PREFIJO_VXP = "VXP"  # licencia perpetua (pago único, sin vencimiento)
 PREFIJO_ALTA = "VXA"
 PREFIJO_REC = "VXR"
 
@@ -328,6 +335,30 @@ def firmar_licencia(
     return _armar(private_key, PREFIJO_VX2, payload)
 
 
+def firmar_perpetua(
+    private_key: Ed25519PrivateKey,
+    cliente_id: str,
+    huella: str,
+    serie: int,
+) -> str:
+    """Firma una licencia PERPETUA (pago único, sin vencimiento).
+
+    A diferencia de `firmar_licencia`, el payload NO lleva `v` (vencimiento)
+    ni `g` (gracia): la ausencia de vencimiento queda en el TIPO firmado
+    (`t:"per"`), así ninguna columna editable de la base del cliente puede
+    hacerse pasar por una licencia perpetua. `serie` reutiliza el mismo
+    mecanismo anti-repetición que VX2 (por si algún día hace falta revocar y
+    reemitir). `cliente_id` se conserva como parámetro para trazabilidad del
+    proveedor (no viaja en el payload).
+    """
+    payload = {
+        "t": "per",
+        "h": _extraer_hash_huella(huella)[:_LARGO_H_NUEVO],
+        "n": int(serie),
+    }
+    return _armar(private_key, PREFIJO_VXP, payload)
+
+
 @dataclass
 class ResultadoVerificacion:
     """Resultado de verificar un código de licencia."""
@@ -346,28 +377,39 @@ def verificar_licencia(
     codigo: str,
     huella_esperada: "str | Sequence[str]",
 ) -> ResultadoVerificacion:
-    """Verifica un código de licencia (VX1 o VX2) contra la llave pública.
+    """Verifica un código de licencia (VX1, VX2 o VXP) contra la llave pública.
 
     Comprueba, EN ESTE ORDEN: formato, firma, tipo/contenido, y que la huella
     firmada sea la de ESTA máquina. La vigencia por fecha y la repetición de
     series NO se deciden aquí (viven en el router y en `licencia_service`).
+
+    Para VXP (perpetua), `fecha_vencimiento` queda en `None`: es la única
+    forma legítima de que una licencia no tenga vencimiento, porque solo se
+    llega acá con una firma válida (no editando una columna de la base).
     """
     try:
         prefijo, payload = _abrir(
-            public_key, codigo, (PREFIJO_VX, PREFIJO_VX2), "licencia"
+            public_key, codigo, (PREFIJO_VX, PREFIJO_VX2, PREFIJO_VXP), "licencia"
         )
     except _CodigoInvalido as exc:
         return ResultadoVerificacion(False, str(exc))
 
     try:
         hash_payload = str(payload["h"]).strip().upper()
-        vence = datetime.strptime(str(payload["v"]), "%Y%m%d").date()
-        gracia = int(payload.get("g", 0))
-        serie = None
-        if prefijo == PREFIJO_VX2:
-            if payload.get("t") != "lic":
-                return ResultadoVerificacion(False, "El código no es una licencia.")
+        vence: date | None = None
+        gracia = 0
+        serie: int | None = None
+        if prefijo == PREFIJO_VXP:
+            if payload.get("t") != "per":
+                return ResultadoVerificacion(False, "El código no es una licencia perpetua.")
             serie = int(payload["n"])
+        else:
+            vence = datetime.strptime(str(payload["v"]), "%Y%m%d").date()
+            gracia = int(payload.get("g", 0))
+            if prefijo == PREFIJO_VX2:
+                if payload.get("t") != "lic":
+                    return ResultadoVerificacion(False, "El código no es una licencia.")
+                serie = int(payload["n"])
     except Exception:  # noqa: BLE001 (payload manipulado/anómalo)
         return ResultadoVerificacion(False, "Contenido de licencia inválido.")
 
@@ -380,7 +422,7 @@ def verificar_licencia(
 
     return ResultadoVerificacion(
         True,
-        "Licencia válida.",
+        "Licencia válida." if prefijo != PREFIJO_VXP else "Licencia perpetua válida.",
         huella=hash_payload,
         fecha_vencimiento=vence,
         dias_gracia=gracia,

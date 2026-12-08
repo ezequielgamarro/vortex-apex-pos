@@ -120,6 +120,8 @@ def run_light_migrations(db) -> None:
             _agregar_columna(db, "licencia", "codigo_activacion", "TEXT")
             _agregar_columna(db, "licencia", "ultimo_serial", "BIGINT")
             _agregar_columna(db, "licencia", "ultimo_serial_rec", "BIGINT")
+            # Licencia perpetua (pago único): informativo, no decide vigencia.
+            _agregar_columna(db, "licencia", "tipo_activacion", "VARCHAR(20)")
 
         # --- arqueo: dueño de la caja (una caja por usuario) ---
         if "arqueo" in tablas:
