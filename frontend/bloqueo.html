@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Licencia Expirada | Punto de Venta</title>
+  <title>Licencia | Punto de Venta</title>
   <link rel="icon" type="image/png" href="./assets/favicon.png">
   <link href="./dist/css/app.css" rel="stylesheet" type="text/css">
   <script src="./services/theme.js"></script>
@@ -35,7 +35,7 @@
         </a>
         <div class="flex flex-col items-start text-left mb-6">
           <span class="mb-5 inline-flex h-14 w-14 items-center justify-center rounded-2xl bg-pos-danger/10 text-pos-danger"><svg class="h-7 w-7" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg></span>
-          <h1 class="font-marca text-2xl font-semibold text-pos-text-head mb-2">Licencia vencida</h1>
+          <h1 id="bloqueo-titulo" class="font-marca text-2xl font-semibold text-pos-text-head mb-2">Acceso bloqueado</h1>
           <p id="bloqueo-mensaje" class="text-sm text-pos-text-body/80 mb-4">El acceso al sistema ha sido suspendido.</p>
           <p id="bloqueo-contacto" class="text-sm text-pos-text-head font-semibold mb-2"></p>
         </div>
@@ -50,7 +50,7 @@
             <h2 class="text-sm font-semibold text-pos-text-head mb-3">Activación de Licencia (Admin)</h2>
 
             <!-- Paso 1: huella de la máquina -->
-            <label class="form-label">Paso 1 — Enviá este código a tu proveedor</label>
+            <label class="form-label" for="licencia-huella">Paso 1 — Enviá este código a tu proveedor</label>
             <div class="flex gap-2 mb-4">
               <input id="licencia-huella" type="text" class="form-input-pos font-mono text-xs" readonly>
               <button type="button" id="btn-copiar-huella" class="btn-secondary whitespace-nowrap px-3">Copiar</button>

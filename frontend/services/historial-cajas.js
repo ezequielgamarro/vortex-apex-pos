@@ -19,6 +19,7 @@
  */
 import { api } from './api.js';
 import { mostrarAlerta } from './ui.js';
+import { fechaServidor, fechaHoraLocal } from './fechas.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -28,12 +29,7 @@ const money = (n) =>
 
 /** Formatea un ISO datetime a fecha local DD/MM/AAAA HH:MM. */
 function fechaHora(iso) {
-  if (!iso) return '—';
-  const d = new Date(iso);
-  return d.toLocaleString('es-CL', {
-    day: '2-digit', month: '2-digit', year: 'numeric',
-    hour: '2-digit', minute: '2-digit',
-  });
+  return fechaHoraLocal(iso);
 }
 
 /** Escapa HTML para evitar inyección de datos no confiables. */
@@ -122,8 +118,8 @@ function renderHistorial(arqueos) {
  */
 function claveFechaISO(iso) {
   if (!iso) return '';
-  const d = new Date(iso);
-  if (isNaN(d)) return '';
+  const d = fechaServidor(iso);
+  if (!d) return '';
   const y = d.getFullYear();
   const m = String(d.getMonth() + 1).padStart(2, '0');
   const day = String(d.getDate()).padStart(2, '0');
@@ -225,8 +221,8 @@ function construirTicket(r) {
       <table class="tb-detalle">
         <tr><td class="t-izq">Fondo inicial</td><td class="t-der">${money(r.monto_inicial)}</td></tr>
         <tr><td class="t-izq">Ventas en efectivo</td><td class="t-der">${money(r.ventas_efectivo)}</td></tr>
-        <tr><td class="t-izq">Ingresos manuales</td><td class="t-der">+${money(r.ingresos_manuales)}</td></tr>
-        <tr><td class="t-izq">Egresos manuales</td><td class="t-der">-${money(r.egresos_manuales)}</td></tr>
+        <tr><td class="t-izq">Ingresos en efectivo</td><td class="t-der">+${money(r.ingresos_manuales)}</td></tr>
+        <tr><td class="t-izq">Egresos en efectivo</td><td class="t-der">-${money(r.egresos_manuales)}</td></tr>
       </table>
       <div class="t-sep">${'-'.repeat(32)}</div>
       <table class="tb-total">

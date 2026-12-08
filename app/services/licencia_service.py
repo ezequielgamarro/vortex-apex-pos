@@ -234,7 +234,10 @@ def evaluar(db: Session, persistir_ping: bool = False) -> EstadoLicencia:
         )
 
     delta = vence - fecha_actual
-    dias = delta.days
+    # Días que faltan redondeando hacia arriba: el día de la instalación una
+    # demo de 30 días muestra 30 (con `delta.days` mostraba 29). Ya vencida,
+    # se conserva el conteo anterior.
+    dias = -(-delta // timedelta(days=1)) if delta > timedelta(0) else delta.days
     limite_gracia = vence + timedelta(days=int(gracia or 0))
 
     if fecha_actual > limite_gracia:

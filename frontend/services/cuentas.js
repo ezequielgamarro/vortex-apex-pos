@@ -10,6 +10,7 @@
  */
 import { api } from './api.js';
 import { mostrarAlerta, esc } from './ui.js';
+import { fechaServidor } from './fechas.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -170,7 +171,7 @@ async function verDetalle(id) {
         '<span>Fecha</span><span>Tipo</span><span>Monto</span>' +
         '</div>';
       movs.forEach((m) => {
-        const fecha = new Date(m.fecha).toLocaleString('es-CL');
+        const fecha = fechaServidor(m.fecha)?.toLocaleString('es-CL') ?? '—';
         const esCargo = m.tipo === 'cargo';
         const fila = document.createElement('div');
         fila.className = 'flex items-center justify-between py-1.5 border-b border-pos-secondary/20 last:border-0';

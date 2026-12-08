@@ -57,9 +57,35 @@ async function parseDetail(response) {
     const b = await response.json();
     // FastAPI devuelve el detalle de error en `detail` (string o lista).
     if (typeof b?.detail === 'string') return b.detail;
-    if (Array.isArray(b?.detail)) return b.detail.map((d) => d.msg || JSON.stringify(d)).join('; ');
+    if (Array.isArray(b?.detail)) return b.detail.map(errorDeCampo).join(' ');
   } catch (_) { /* vacío */ }
   return `Error ${response.status}`;
+}
+
+/**
+ * Traduce un error de validación de FastAPI/pydantic (422) a una frase para el
+ * cajero. Antes se mostraba el texto técnico en inglés ("String should match
+ * pattern '^(efectivo|...)$'").
+ */
+const NOMBRES_CAMPO = {
+  monto: 'el monto', monto_inicial: 'el monto inicial', monto_final: 'el monto contado',
+  metodo_pago: 'el método de pago', concepto: 'el concepto', tipo: 'el tipo',
+  cantidad: 'la cantidad', precio: 'el precio', precio_venta: 'el precio de venta',
+  nombre: 'el nombre', email: 'el email', password: 'la contraseña', codigo: 'el código',
+};
+
+function errorDeCampo(d) {
+  const campo = Array.isArray(d?.loc) ? d.loc[d.loc.length - 1] : null;
+  const nombre = NOMBRES_CAMPO[campo] || (campo ? `el campo «${campo}»` : 'un dato');
+  const tipo = String(d?.type || '');
+  if (tipo === 'missing') return `Falta completar ${nombre}.`;
+  if (tipo.startsWith('greater_than')) return `Revisá ${nombre}: tiene que ser mayor a ${d.ctx?.gt ?? d.ctx?.ge ?? 0}.`;
+  if (tipo.startsWith('less_than')) return `Revisá ${nombre}: es demasiado grande.`;
+  if (tipo.startsWith('string_too_short')) return `Completá ${nombre}.`;
+  if (tipo.startsWith('string_too_long')) return `Revisá ${nombre}: es demasiado largo.`;
+  if (tipo.startsWith('string_pattern') || tipo === 'enum' || tipo === 'literal_error') return `${nombre[0].toUpperCase()}${nombre.slice(1)} no es una opción válida.`;
+  if (tipo.includes('parsing') || tipo.endsWith('_type')) return `Revisá ${nombre}: el formato no es válido.`;
+  return `Revisá ${nombre}.`;
 }
 
 async function handleResponse(response) {

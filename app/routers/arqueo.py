@@ -147,13 +147,21 @@ def _calcular_totales(db: Session, caja: Arqueo) -> dict:
     # "Otros medios": todo lo que NO son ventas al contado (y tampoco fiado).
     otros_medios = ventas_tarjeta + ventas_transferencia + ventas_mixto
 
-    # Movimientos manuales del arqueo
+    # Movimientos manuales del arqueo. Solo los de EFECTIVO entran o salen de
+    # la gaveta: un ingreso por tarjeta o transferencia no son billetes que el
+    # cajero vaya a contar al cerrar, así que no suman al total esperado.
+    # (Antes se sumaban todos y la caja daba un faltante que no existía.)
+    def _es_efectivo(m) -> bool:
+        return (m.metodo_pago or "efectivo") == "efectivo"
+
     total_ingresos = sum(
-        (Decimal(m.monto) for m in caja.movimientos if m.tipo == "ingreso"),
+        (Decimal(m.monto) for m in caja.movimientos
+         if m.tipo == "ingreso" and _es_efectivo(m)),
         Decimal("0"),
     )
     total_egresos = sum(
-        (Decimal(m.monto) for m in caja.movimientos if m.tipo == "egreso"),
+        (Decimal(m.monto) for m in caja.movimientos
+         if m.tipo == "egreso" and _es_efectivo(m)),
         Decimal("0"),
     )
 
