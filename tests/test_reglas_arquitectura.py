@@ -2,19 +2,16 @@
 
 Bajan a prueba automática lo que antes era criterio escrito:
   - Capas del backend: `services` no conoce HTTP ni routers; `models`/`schemas`
-    no dependen de capas de arriba (inversión de dependencias, SOLID "D").
-  - Frontend: solo `api.js` habla con el backend; los flujos previos al login
-    que hoy usan `fetch` directo quedan congelados en una lista (no crece).
+    no dependen de capas de arriba (inversión de dependencias, SOLID "D"); los
+    routers no tocan la base: delegan en un servicio.
+  - Frontend: solo `api.js` habla con el backend (los scripts clásicos lo
+    cargan con import() dinámico).
   - Electron: el renderer queda aislado (contextIsolation, sandbox, sin Node)
     y el preload expone solo funciones puntuales por contextBridge.
-
-Reglas en modo aviso (no rompen el CI, ver pendiente en el vault):
-  - Routers que consultan la base directo en vez de delegar en un servicio.
 """
 
 import ast
 import re
-import warnings
 from pathlib import Path
 
 RAIZ = Path(__file__).resolve().parent.parent
@@ -58,7 +55,8 @@ def test_services_no_conocen_http_ni_routers():
     el router la traduzca a HTTPException.
     """
     malas = _violaciones_de_capa(
-        "services", ("fastapi", "starlette", "app.routers", "app.middleware", "app.main")
+        "services",
+        ("fastapi", "starlette", "app.routers", "app.middleware", "app.main", "app.dependencies"),
     )
     assert not malas, "\n".join(malas)
 
@@ -74,21 +72,18 @@ def test_models_y_schemas_no_dependen_de_capas_de_arriba():
 _ACCESO_DB = re.compile(r"\bdb\.(query|add|add_all|delete|commit|execute|scalar|scalars|get)\(")
 
 
-def test_aviso_routers_con_acceso_directo_a_la_base():
-    """AVISO (no falla): los routers deberían delegar el acceso a datos.
+def test_routers_no_acceden_directo_a_la_base():
+    """El acceso a datos vive en app/services; el router solo traduce HTTP.
 
-    Hoy todos los routers consultan la base directo. Migrarlos es un refactor
-    aparte; mientras tanto el total se informa en cada corrida para que no
-    crezca sin que se note.
+    Era un aviso con 104 casos hasta el 2026-12-08 (T-004); ahora es regla.
     """
-    conteo = {
-        f.name: len(_ACCESO_DB.findall(f.read_text(encoding="utf-8")))
+    malas = [
+        f"app/routers/{f.name}:{n}"
         for f in sorted((APP / "routers").glob("*.py"))
-    }
-    total = sum(conteo.values())
-    if total:
-        detalle = ", ".join(f"{k}={v}" for k, v in conteo.items() if v)
-        warnings.warn(f"routers con acceso directo a la base: {total} ({detalle})")
+        for n, linea in enumerate(f.read_text(encoding="utf-8").splitlines(), 1)
+        if _ACCESO_DB.search(linea)
+    ]
+    assert not malas, "Mové el acceso a la base a un servicio:\n" + "\n".join(malas)
 
 
 # --------------------------------------------------------------- frontend ---

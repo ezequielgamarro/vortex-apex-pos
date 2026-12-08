@@ -14,7 +14,7 @@ from sqlalchemy import func
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.dependencies import hash_password
+from app.services.seguridad import hash_password
 from app.models import Usuario, now_utc
 from app.services.errores import Conflicto, DatoInvalido
 from app.services.licencia_firma import (

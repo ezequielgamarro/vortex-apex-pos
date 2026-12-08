@@ -12,7 +12,7 @@ from __future__ import annotations
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.dependencies import (
+from app.services.seguridad import (
     email_superadmin,
     es_superadmin,
     hash_password,
