@@ -13,8 +13,10 @@
   var form = document.getElementById('setup-form');
   if (!form) return;
 
-  function apiBase() {
-    return window.API_BASE_URL || 'http://127.0.0.1:8000/api';
+  // Única vía al backend: api.js (módulo ES). Este archivo es un script
+  // clásico, así que lo carga con import() dinámico (ruta relativa a este .js).
+  function pedir(path, opciones) {
+    return import('./api.js').then(function (m) { return m.pedirSinEfectos(path, opciones); });
   }
 
   function val(id) {
@@ -48,8 +50,7 @@
 
   async function cargarEstado() {
     try {
-      var res = await fetch(apiBase() + '/setup/estado');
-      var estado = await res.json();
+      var estado = await pedir('/setup/estado', { auth: false });
       if (!estado.necesita_setup) {
         window.location.replace('login.html');
         return;
@@ -88,25 +89,16 @@
     var btn = form.querySelector('button[type="submit"]');
     setBusy(btn, true, 'Creando...');
     try {
-      var res = await fetch(apiBase() + '/setup/inicializar', {
+      var data = await pedir('/setup/inicializar', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
+        auth: false,
+        body: {
           codigo_alta: codigo,
           nombre: nombre,
           email: email,
           password: password,
-        }),
+        },
       });
-      var data = null;
-      try { data = await res.json(); } catch (_) { /* cuerpo vacío */ }
-
-      if (!res.ok) {
-        var detalle = data && typeof data.detail === 'string'
-          ? data.detail
-          : 'Revisa los datos ingresados.';
-        throw new Error(detalle);
-      }
       if (!data || !data.access_token) {
         throw new Error('El servidor no devolvió un token de acceso.');
       }

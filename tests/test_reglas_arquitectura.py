@@ -95,7 +95,7 @@ def test_aviso_routers_con_acceso_directo_a_la_base():
 # Flujos que corren ANTES de tener sesión (o que la validan) y hoy llaman a
 # fetch directo. Congelados: no se agregan archivos. Al migrarlos a api.js,
 # sacarlos de acá.
-_FETCH_PERMITIDO = {"api.js", "auth.js", "guard.js", "recuperar.js", "setup.js"}
+_FETCH_PERMITIDO = {"api.js"}
 _FETCH = re.compile(r"\b(fetch|XMLHttpRequest)\s*\(|new\s+XMLHttpRequest\b")
 
 
