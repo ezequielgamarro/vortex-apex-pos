@@ -91,3 +91,10 @@ docker-data/
 # Docker
 *.pid
 
+
+# Verificación (skill verify-pos): instancia descartable y evidencia local.
+.verify/
+
+# Claude Code: configuración y tareas locales de cada PC.
+.claude/settings.local.json
+.claude/scheduled_tasks.*
