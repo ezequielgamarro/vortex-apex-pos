@@ -175,7 +175,10 @@ def activar_licencia(
                     ),
                 )
         elif lic.codigo_activacion:
-            # Código sin serie (formato original): al menos que no retroceda.
+            # Código sin serie (formato original, VX1): al menos que no
+            # retroceda. Solo aplica a licencias CON vencimiento (VX1 siempre
+            # lo tiene; la perpetua VXP siempre lleva serie, así que nunca
+            # entra acá con fecha_vencimiento en None).
             vigente = datetime.combine(resultado.fecha_vencimiento, datetime.min.time())
             if lic.fecha_vencimiento is not None and vigente < lic.fecha_vencimiento:
                 raise HTTPException(
@@ -192,12 +195,21 @@ def activar_licencia(
         db.add(lic)
 
     lic.cliente_id = cid
-    # La fecha firmada es date; se guarda como datetime (medianoche) para
-    # comparar contra `evaluar`, que trabaja con datetime.
-    lic.fecha_vencimiento = datetime.combine(
-        resultado.fecha_vencimiento, datetime.min.time()
-    )
-    lic.dias_gracia = int(resultado.dias_gracia or 0)
+    if resultado.fecha_vencimiento is None:
+        # Licencia perpetua (VXP): la vigencia real la decide `evaluar()`
+        # reverificando la firma (no esta columna). Se guarda igual con fines
+        # informativos/reportes, pero nunca es la fuente de verdad.
+        lic.fecha_vencimiento = None
+        lic.dias_gracia = 0
+        lic.tipo_activacion = "perpetua"
+    else:
+        # La fecha firmada es date; se guarda como datetime (medianoche) para
+        # comparar contra `evaluar`, que trabaja con datetime.
+        lic.fecha_vencimiento = datetime.combine(
+            resultado.fecha_vencimiento, datetime.min.time()
+        )
+        lic.dias_gracia = int(resultado.dias_gracia or 0)
+        lic.tipo_activacion = "mensual"
     # Se guarda el código firmado: desde ahora el vencimiento se verifica contra
     # la firma, no contra las columnas de arriba.
     lic.codigo_activacion = codigo

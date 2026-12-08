@@ -29,6 +29,43 @@ hiddenimports = collect_submodules('app') + collect_submodules('alembic') + [
     'uvicorn.lifespan.on',
 ]
 
+# ---------------------------------------------------------------------------
+# MÓDULOS DE LICENCIA COMPILADOS CON CYTHON (endurecimiento OPCIONAL)
+# ---------------------------------------------------------------------------
+# Si ya corrió `npm run build:cython` (tools_build/compilar_licencia_cython.py;
+# requiere un compilador de C), la firma y la evaluación de licencia quedan
+# como extensión nativa (.pyd) en vez de bytecode Python plano, más difícil
+# de leer/parchear con un descompilador común. Si NO corrió, no pasa nada: el
+# build sigue en Python puro, exactamente como antes de este cambio.
+CYTHON_BUILD_DIR = Path('build') / 'cython_licencia'
+CYTHON_MODULOS = [
+    'app.services.licencia_firma',
+    'app.services.licencia_service',
+]
+cython_excludes = []
+binaries = []
+for _mod in CYTHON_MODULOS:
+    _rel_dir = Path(*_mod.split('.')[:-1])  # app/services
+    _nombre = _mod.split('.')[-1]
+    _carpeta = CYTHON_BUILD_DIR / _rel_dir
+    _candidatos = sorted(_carpeta.glob(f'{_nombre}*.pyd')) if _carpeta.exists() else []
+    if _candidatos:
+        binaries.append((str(_candidatos[0]), str(_rel_dir).replace(os.sep, '/')))
+        cython_excludes.append(_mod)
+
+if cython_excludes:
+    print(f"[build] Licencia compilada con Cython: {cython_excludes}")
+else:
+    print(
+        "[build] Sin compilación Cython de licencia (empaquetando en Python "
+        "puro). Para endurecerlo: npm run build:cython"
+    )
+
+# Sacar los módulos ya compilados de los hiddenimports: si no, PyInstaller
+# seguiría empaquetando también el .py plano y el .pyd nunca ganaría (gana el
+# que esté en 'binaries' solo si el .py NO viaja como bytecode puro).
+hiddenimports = [h for h in hiddenimports if h not in cython_excludes]
+
 # La UI estática (frontend/*) debe ir ADENTRO del ejecutable para servirse por su
 # cuenta. PyInstaller la extrae a sys._MEIPASS (ver app.main:_ruta_frontend).
 # Recopilamos todos los archivos del frontend excluyendo 'node_modules' y logs
@@ -86,7 +123,7 @@ def _contiene_privada(coleccion):
                 return True
     return False
 
-if _contiene_privada(datas):
+if _contiene_privada(datas) or _contiene_privada(binaries):
     raise SystemExit(
         "\n[ERROR BUILD] SEGURIDAD: se detectó 'tools_licencia/' o la llave "
         "privada dentro de los datos a empaquetar. La llave privada NUNCA debe "
@@ -96,13 +133,13 @@ if _contiene_privada(datas):
 a = Analysis(
     ['app/server.py'],
     pathex=[],
-    binaries=[],
+    binaries=binaries,
     datas=datas,
     hiddenimports=hiddenimports,
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],
-    excludes=[],
+    excludes=cython_excludes,
     noarchive=False,
     optimize=0,
 )

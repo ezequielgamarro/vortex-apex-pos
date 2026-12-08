@@ -286,12 +286,16 @@ class Licencia(Base):
     ultimo_ping = Column(DateTime, nullable=True)
     estado = Column(String(20), nullable=False, default="activa")  # activa|suspendida
     actualizado_en = Column(DateTime, nullable=True)
-    # Código firmado con el que se activó (VX1/VX2). Si está, el vencimiento y la
-    # gracia se toman de LA FIRMA (se re-verifica), no de las columnas de arriba:
-    # editar la base ya no sirve para extender la licencia.
+    # Código firmado con el que se activó (VX1/VX2/VXP). Si está, el vencimiento
+    # y la gracia se toman de LA FIRMA (se re-verifica), no de las columnas de
+    # arriba: editar la base ya no sirve para extender la licencia.
     codigo_activacion = Column(Text, nullable=True)
-    # Última serie de licencia (VX2) y de recuperación (VXR) aplicadas: impiden
-    # repetir un código viejo.
+    # "mensual" | "perpetua" | None. Informativo (reportes, UI): la decisión de
+    # si hay vencimiento NUNCA se toma leyendo esta columna, siempre
+    # reverificando la firma de `codigo_activacion` (ver licencia_service.py).
+    tipo_activacion = Column(String(20), nullable=True)
+    # Última serie de licencia (VX2/VXP) y de recuperación (VXR) aplicadas:
+    # impiden repetir un código viejo.
     ultimo_serial = Column(BigInteger, nullable=True)
     ultimo_serial_rec = Column(BigInteger, nullable=True)
 

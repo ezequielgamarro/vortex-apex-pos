@@ -23,23 +23,37 @@ que abre, muestra "Configuración inicial" con la **huella** de esa PC.
 
 El código de alta solo sirve para esa PC y solo mientras no exista ningún usuario.
 
-## 2. Licencia mensual
+## 2. Licencia: mensual o perpetua (pago único)
 
 1. El cliente te manda su huella (pantalla de licencia).
-2. `tools_licencia\Generar_Licencia.bat`: huella, vencimiento y días de gracia.
-   El formato por defecto es **VX2** (lleva número de serie).
+2. `tools_licencia\Generar_Licencia.bat`: pegás la huella y elegís el **tipo**:
+   - **1 = mensual** (como antes): pedís vencimiento y días de gracia. El
+     formato por defecto es **VX2** (lleva número de serie).
+   - **2 = perpetua** (pago único, `VXP`): sin vencimiento. No se pide fecha
+     ni gracia; el código ya no vence nunca para esa máquina.
 3. El cliente pega el código en la pantalla de licencia (solo administrador).
 
-- **VX2** no se puede repetir: un código más viejo que el último aplicado se rechaza.
-- **VX1** (formato original) sigue funcionando; elegilo solo si el cliente tiene una
-  versión del POS **anterior** a esta actualización (esas no entienden VX2).
+- **VX2/VXP** no se pueden repetir: un código más viejo que el último aplicado
+  se rechaza.
+- **VX1** (formato original, siempre mensual) sigue funcionando; elegilo solo
+  si el cliente tiene una versión del POS **anterior** a esta actualización
+  (esas no entienden VX2 ni VXP).
 - Si falla la comprobación de licencia por un error del programa, **se deja vender**
   (decisión de negocio). Vencida la licencia, se bloquean las escrituras
   (ventas, caja, catálogo) pero se puede consultar y exportar todo.
-- El vencimiento sale de la **firma** del código guardado: editar la base de datos
-  no lo extiende.
+- El vencimiento (o la ausencia de vencimiento, en una perpetua) sale de la
+  **firma** del código guardado: editar la base de datos no lo extiende ni lo
+  inventa. Si la columna de vencimiento queda en blanco sin un código VXP
+  verificado detrás, el programa lo trata como licencia faltante y bloquea
+  (no como "activa para siempre").
 - La demo de 30 días cuenta desde la primera instalación (archivo `instalacion.json`
   en la carpeta de datos). Borrar la base no la reinicia.
+- **Cambio de PC (reemisión):** es manual, igual que antes. El cliente te
+  manda la huella nueva y generás otro código (mensual o perpetuo según lo
+  que haya pagado) con `Generar_Licencia.bat`. El script anota cada emisión
+  en `tools_licencia\registro_emisiones.csv` (solo en tu PC, no se sube al
+  repo) para que puedas ver cuántas veces reemitiste por cliente. No hay
+  límite automático de reemisiones.
 
 ## 3. El cliente olvidó la contraseña
 
@@ -79,8 +93,10 @@ Funciona con cualquier lector USB o Bluetooth en **modo teclado** (el que viene 
 python -m venv app/.venv
 app/.venv/Scripts/pip install -r app/requirements-dev.txt
 app/.venv/Scripts/python -m pytest tests -q          # pruebas (no tocan tu base)
+npm run build:css                                      # estilos (prerequisito del backend)
+npm run build:cython                                   # opcional: compila la licencia (ver sección 9)
 npm run build:backend                                  # construye dist/pos-backend.exe
-npm install ; npm run dist                             # genera el instalador
+npm install ; npm run dist                             # genera el instalador (build:full ya incluye css+cython+backend)
 ```
 
 - `ENV=development` en un `.env` habilita `/docs`. Sin `.env` el programa arranca en modo seguro.
@@ -116,3 +132,20 @@ certificado va solo en variables de entorno: no la guardes en el repositorio.
   reinicia la demo. La huella cambia si se reinstala Windows, se cambia el disco o la placa:
   hay que emitir la licencia otra vez.
 - El instalador **no está firmado** hasta que compres un certificado (ver sección 8).
+- El backend compila con `pos-backend.exe` de PyInstaller. Los módulos con la lógica
+  de licencia (`app/services/licencia_firma.py` y `licencia_service.py`) se pueden
+  compilar a extensión nativa con Cython antes de empaquetar (`npm run build:cython`,
+  parte de `npm run build:full`; ver `tools_build/compilar_licencia_cython.py`). Con
+  eso, esos dos módulos NO quedan como bytecode Python legible con un descompilador
+  común. Requiere un compilador de C instalado (en Windows: "Build Tools for Visual
+  Studio", workload "Desktop development with C++"); si no está, el paso se omite
+  solo y el build sigue en Python puro, sin romperse. El resto del backend (routers,
+  modelos, frontend) sigue sin compilar: compilar FastAPI con Cython es frágil y el
+  beneficio de hacerlo ahí es menor, así que quedó fuera a propósito.
+- La licencia perpetua (VXP) resuelve el salto a venta única, pero **no impide por
+  sí sola** que alguien copie el instalador o la carpeta instalada a otra PC: ahí
+  la huella no coincide y la licencia queda inválida para esa máquina nueva. El
+  riesgo real no es "copiar y listo", sino que alguien con conocimientos técnicos
+  parchee el `.exe` o reemplace `app/licencia_public.key` por una propia. No hay
+  verificación de integridad del `.exe` en tiempo de ejecución (quedó fuera de
+  alcance por decisión del proveedor, nivel de protección "básico").

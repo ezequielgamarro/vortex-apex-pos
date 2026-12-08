@@ -9,8 +9,9 @@
   "scripts": {
     "start": "electron .",
     "build:css": "npm --prefix frontend run build:css",
+    "build:cython": "tools_build\\compilar_licencia_cython.bat",
     "build:backend": "app\\.venv\\Scripts\\python.exe -m PyInstaller --noconfirm --clean pos-backend.spec",
-    "build:full": "npm run build:css && npm run build:backend",
+    "build:full": "npm run build:css && npm run build:cython && npm run build:backend",
     "build:installer": "npm run build:full && electron-builder --win",
     "dist": "npm run build:installer",
     "dist:firmado": "node tools_build/exigir_firma.js && npm run build:installer",
