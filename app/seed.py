@@ -27,7 +27,7 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.config import settings
-from app.dependencies import hash_password
+from app.services.seguridad import hash_password
 from app.models import Usuario
 
 logger = logging.getLogger("uvicorn.error")

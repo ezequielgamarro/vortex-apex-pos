@@ -24,13 +24,11 @@ from sqlalchemy.orm import Session
 from app.config import settings
 from app.database import get_db
 from app.dependencies import get_current_user, UsuarioActual
-from app.models import Licencia, now_utc
 from app.services.licencia_firma import (
     LlavePublicaNoDisponible,
     calcular_huella,
-    verificar_codigo_para_maquina,
 )
-from app.services.licencia_service import evaluar
+from app.services.licencia_service import activar_con_codigo, cliente_id_actual, evaluar
 
 router = APIRouter(prefix="/licencia", tags=["Licencia"])
 
@@ -58,12 +56,6 @@ class HuellaOut(BaseModel):
 class ActivarLicenciaIn(BaseModel):
     # Código firmado por el proveedor (formato VX1.<payload>.<firma>).
     codigo_firmado: str = Field(..., min_length=10)
-
-
-def _cliente_id_actual(db: Session) -> str:
-    """Devuelve el `cliente_id` de la licencia singleton (o 'demo')."""
-    lic = db.query(Licencia).first()
-    return lic.cliente_id if lic and lic.cliente_id else "demo"
 
 
 def _estado_out(est, mensaje: str | None = None) -> LicenciaEstadoOut:
@@ -106,7 +98,7 @@ def huella_maquina(
     firme una licencia a su medida. La huella no es secreta: sin la firma del
     proveedor no activa nada.
     """
-    cid = _cliente_id_actual(db)
+    cid = cliente_id_actual(db)
     return HuellaOut(cliente_id=cid, huella=calcular_huella(cid))
 
 
@@ -134,10 +126,8 @@ def activar_licencia(
             detail="Solo un administrador puede activar la licencia.",
         )
 
-    cid = _cliente_id_actual(db)
-
     try:
-        resultado = verificar_codigo_para_maquina(data.codigo_firmado, cid)
+        est, mensaje = activar_con_codigo(db, data.codigo_firmado)
     except LlavePublicaNoDisponible:
         # Fail-secure: sin llave pública no se puede verificar nada.
         raise HTTPException(
@@ -147,79 +137,4 @@ def activar_licencia(
                 "proveedor. Contactá al soporte para completar la instalación."
             ),
         )
-
-    if not resultado.valido:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"Código de activación rechazado: {resultado.motivo}",
-        )
-
-    lic = db.query(Licencia).first()
-    codigo = data.codigo_firmado.strip()
-
-    # Pegar dos veces el mismo código no es un error: queda como está.
-    if lic is not None and (lic.codigo_activacion or "").strip() == codigo:
-        return _estado_out(
-            evaluar(db, persistir_ping=True), mensaje="Esa licencia ya estaba activa."
-        )
-
-    # ANTI-REPETICIÓN: un código viejo no puede volver a aplicarse.
-    if lic is not None:
-        if resultado.serie is not None:
-            if resultado.serie <= int(lic.ultimo_serial or 0):
-                raise HTTPException(
-                    status_code=status.HTTP_400_BAD_REQUEST,
-                    detail=(
-                        "Código de activación rechazado: es más viejo que la "
-                        "licencia ya aplicada. Pedí uno nuevo."
-                    ),
-                )
-        elif lic.codigo_activacion:
-            # Código sin serie (formato original, VX1): al menos que no
-            # retroceda. Solo aplica a licencias CON vencimiento (VX1 siempre
-            # lo tiene; la perpetua VXP siempre lleva serie, así que nunca
-            # entra acá con fecha_vencimiento en None).
-            vigente = datetime.combine(resultado.fecha_vencimiento, datetime.min.time())
-            if lic.fecha_vencimiento is not None and vigente < lic.fecha_vencimiento:
-                raise HTTPException(
-                    status_code=status.HTTP_400_BAD_REQUEST,
-                    detail=(
-                        "Código de activación rechazado: vence antes que la "
-                        "licencia actual."
-                    ),
-                )
-
-    # Código válido: aplicar fecha/gracia FIRMADAS (no las que diga el usuario).
-    if lic is None:
-        lic = Licencia(id=1)
-        db.add(lic)
-
-    lic.cliente_id = cid
-    if resultado.fecha_vencimiento is None:
-        # Licencia perpetua (VXP): la vigencia real la decide `evaluar()`
-        # reverificando la firma (no esta columna). Se guarda igual con fines
-        # informativos/reportes, pero nunca es la fuente de verdad.
-        lic.fecha_vencimiento = None
-        lic.dias_gracia = 0
-        lic.tipo_activacion = "perpetua"
-    else:
-        # La fecha firmada es date; se guarda como datetime (medianoche) para
-        # comparar contra `evaluar`, que trabaja con datetime.
-        lic.fecha_vencimiento = datetime.combine(
-            resultado.fecha_vencimiento, datetime.min.time()
-        )
-        lic.dias_gracia = int(resultado.dias_gracia or 0)
-        lic.tipo_activacion = "mensual"
-    # Se guarda el código firmado: desde ahora el vencimiento se verifica contra
-    # la firma, no contra las columnas de arriba.
-    lic.codigo_activacion = codigo
-    if resultado.serie is not None:
-        lic.ultimo_serial = resultado.serie
-    lic.estado = "activa"
-    lic.ultimo_ping = now_utc()
-    lic.actualizado_en = now_utc()
-    db.commit()
-    db.refresh(lic)
-
-    est = evaluar(db, persistir_ping=True)
-    return _estado_out(est, mensaje="Licencia activada correctamente.")
+    return _estado_out(est, mensaje=mensaje)

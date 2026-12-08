@@ -25,12 +25,14 @@ from sqlalchemy.orm import Session
 
 from app.config import _dir_datos
 from app.models import Licencia, now_utc
+from app.services.errores import DatoInvalido
 from app.services.hora_externa import resolver_fecha_actual
 from app.services.licencia_firma import (
     LlavePublicaNoDisponible,
     _datos_hardware_estables,
     cargar_llave_publica,
     huellas_aceptadas,
+    verificar_codigo_para_maquina,
     verificar_licencia,
 )
 
@@ -412,3 +414,88 @@ def requiere_bloqueo(metodo: str, path: str) -> bool:
     # Normalizar: la ruta incluye el prefijo /api.
     p = path.split("?")[0]
     return any(p.startswith(pref) or f"/api{pref}" in p for pref in PREFIJOS_BLOQUEADOS)
+
+
+# ---------------------------------------------------------------------------
+# Casos de uso que consumen los routers de licencia y de primer arranque
+# ---------------------------------------------------------------------------
+def cliente_id_actual(db: Session) -> str:
+    """Devuelve el `cliente_id` de la licencia singleton (o 'demo')."""
+    lic = db.query(Licencia).first()
+    return lic.cliente_id if lic and lic.cliente_id else "demo"
+
+
+def activar_con_codigo(db: Session, codigo_firmado: str) -> tuple[EstadoLicencia, str]:
+    """Activa o renueva la licencia a partir de un CÓDIGO FIRMADO.
+
+    Devuelve `(estado, mensaje)`. Lanza `DatoInvalido` si el código se rechaza y
+    deja pasar `LlavePublicaNoDisponible` (fail-secure) para que el router la
+    traduzca. NO se confía en datos que ingrese el usuario: la fecha y la
+    gracia salen de la firma.
+    """
+    cid = cliente_id_actual(db)
+    resultado = verificar_codigo_para_maquina(codigo_firmado, cid)
+
+    if not resultado.valido:
+        raise DatoInvalido(f"Código de activación rechazado: {resultado.motivo}")
+
+    lic = db.query(Licencia).first()
+    codigo = codigo_firmado.strip()
+
+    # Pegar dos veces el mismo código no es un error: queda como está.
+    if lic is not None and (lic.codigo_activacion or "").strip() == codigo:
+        return evaluar(db, persistir_ping=True), "Esa licencia ya estaba activa."
+
+    # ANTI-REPETICIÓN: un código viejo no puede volver a aplicarse.
+    if lic is not None:
+        if resultado.serie is not None:
+            if resultado.serie <= int(lic.ultimo_serial or 0):
+                raise DatoInvalido(
+                    "Código de activación rechazado: es más viejo que la "
+                    "licencia ya aplicada. Pedí uno nuevo."
+                )
+        elif lic.codigo_activacion:
+            # Código sin serie (formato original, VX1): al menos que no
+            # retroceda. Solo aplica a licencias CON vencimiento (VX1 siempre
+            # lo tiene; la perpetua VXP siempre lleva serie, así que nunca
+            # entra acá con fecha_vencimiento en None).
+            vigente = datetime.combine(resultado.fecha_vencimiento, datetime.min.time())
+            if lic.fecha_vencimiento is not None and vigente < lic.fecha_vencimiento:
+                raise DatoInvalido(
+                    "Código de activación rechazado: vence antes que la "
+                    "licencia actual."
+                )
+
+    # Código válido: aplicar fecha/gracia FIRMADAS (no las que diga el usuario).
+    if lic is None:
+        lic = Licencia(id=1)
+        db.add(lic)
+
+    lic.cliente_id = cid
+    if resultado.fecha_vencimiento is None:
+        # Licencia perpetua (VXP): la vigencia real la decide `evaluar()`
+        # reverificando la firma (no esta columna). Se guarda igual con fines
+        # informativos/reportes, pero nunca es la fuente de verdad.
+        lic.fecha_vencimiento = None
+        lic.dias_gracia = 0
+        lic.tipo_activacion = "perpetua"
+    else:
+        # La fecha firmada es date; se guarda como datetime (medianoche) para
+        # comparar contra `evaluar`, que trabaja con datetime.
+        lic.fecha_vencimiento = datetime.combine(
+            resultado.fecha_vencimiento, datetime.min.time()
+        )
+        lic.dias_gracia = int(resultado.dias_gracia or 0)
+        lic.tipo_activacion = "mensual"
+    # Se guarda el código firmado: desde ahora el vencimiento se verifica contra
+    # la firma, no contra las columnas de arriba.
+    lic.codigo_activacion = codigo
+    if resultado.serie is not None:
+        lic.ultimo_serial = resultado.serie
+    lic.estado = "activa"
+    lic.ultimo_ping = now_utc()
+    lic.actualizado_en = now_utc()
+    db.commit()
+    db.refresh(lic)
+
+    return evaluar(db, persistir_ping=True), "Licencia activada correctamente."

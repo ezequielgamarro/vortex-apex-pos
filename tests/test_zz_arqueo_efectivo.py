@@ -15,7 +15,7 @@ from types import SimpleNamespace
 # Mismo aislamiento que el resto de los tests si este archivo corre solo.
 os.environ.setdefault("USER_DATA_DIR", tempfile.mkdtemp(prefix="pos_test_"))
 
-from app.routers.arqueo import _calcular_totales  # noqa: E402
+from app.services.caja_service import _calcular_totales  # noqa: E402
 
 
 class _ConsultaVacia:
