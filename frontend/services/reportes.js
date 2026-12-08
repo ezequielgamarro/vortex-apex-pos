@@ -118,7 +118,9 @@ function dibujarVentas(serie, agrupacion) {
       scales: {
         y: {
           beginAtZero: true,
-          ticks: { color: c.texto, callback: (v) => money(v) },
+          // Sin ventas, Chart.js ponía marcas de 0,1 en 0,1 que con pesos sin decimales se leían "$1, $1, $0…".
+          suggestedMax: 1000,
+          ticks: { color: c.texto, precision: 0, callback: (v) => money(v) },
           grid: { color: c.grid },
         },
         x: { ticks: { color: c.texto }, grid: { display: false } },

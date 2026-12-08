@@ -212,18 +212,25 @@ Esquinas generosas pero contenidas: 12px para controles (botones, campos, ítems
 
 ### Buttons
 - **Shape:** curvatura de control (12px), padding 10px 16px, texto 0.875rem semibold.
-- **Primary (`btn-primary`):** relleno violeta Apex, texto blanco, luz superior inset. Hover sube el brillo (1.1), no la opacidad; al pulsar baja 1px.
+- **Primary (`btn-primary`):** relleno violeta Apex con un degradé blanco al 14 % en diagonal, texto blanco, luz superior inset y resplandor violeta debajo. Hover sube el brillo (1.1), no la opacidad; al pulsar baja 1px.
 - **Secondary (`btn-secondary`):** tarjeta con borde neutro y texto de título; hover rellena de neutro al 45 %.
 - **Danger (`btn-danger`) y `btn-danger-quiet`:** el sólido queda para confirmar en el modal; en filas se usa el contorno discreto de coral con relleno suave al hover.
 - **Disabled:** 50 % de opacidad y cursor no permitido.
 
 ### Cards / Containers (`pos-card`)
-- **Corner Style:** 16px. **Background:** tarjeta. **Border:** 1px neutro al 70 %. **Shadow:** vocabulario Tarjeta.
+- **Corner Style:** 20px. **Background:** tarjeta (en oscuro, con una luz superior blanca al 2,5 %). **Border:** 1px neutro al 65 %. **Shadow:** vocabulario Tarjeta.
+- **Fondo de pantalla:** dos brillos radiales fijos muy suaves (violeta arriba a la derecha, coral abajo a la izquierda), con intensidad en `--pos-glow-a`.
+
+### Cifras clave (`panel-cifras`, `cifra`)
+Banda de 24px de radio teñida de violeta (borde al 28 %, brillo radial al 16 % y resplandor debajo). Cada `cifra` lleva un ícono en una pastilla de 44px (`cifra-icono`, color al 14 %), título pequeño y valor de 1.5rem en negrita; en escritorio se separan con divisores finos. El color del ícono sale de `--tono` (`tono-exito`, `tono-peligro`, `tono-aviso`; violeta por defecto) y la cantidad de columnas de `--cols` (5 por defecto). Se usa en Caja y Reportes.
+
+### Barra superior (`app-topbar`)
+Translúcida (fondo de pantalla al 72 % con desenfoque de 14px), borde inferior neutro al 55 %, título de pantalla en Unbounded de 1.15rem. Los `icon-btn` son círculos de 40px con relleno neutro al 35 %.
 - La tarjeta de producto (`producto-card`) sube 2px y enmarca el borde en violeta al 60 % al hover.
 
 ### Inputs / Fields (`form-input-pos`)
 - **Style:** fondo de campo, borde neutro de 1px, 12px de radio, sombra interior mínima; etiqueta (`form-label`) 0.75rem semibold encima.
-- **Hover:** borde de cuerpo al 35 %. **Focus:** borde violeta y anillo de 3px al 22 %. **Disabled:** 60 % de opacidad.
+- **Hover:** borde de cuerpo al 35 %. **Focus:** borde violeta y anillo de 4px al 20 %. **Disabled:** 60 % de opacidad.
 
 ### Tables (`pos-table`)
 Encabezado con fondo neutro al 30 %, texto pequeño en mayúsculas con 0.06em; filas de 12px/16px con divisor tenue y hover violeta al 5 %.
@@ -232,11 +239,11 @@ Encabezado con fondo neutro al 30 %, texto pequeño en mayúsculas con 0.06em; f
 Píldora con relleno al 14 % del color y texto en el mismo color: primary, danger, success, warning (16 %) y neutral.
 
 ### Modals (`pos-modal`)
-Misma superficie que la tarjeta (16px, borde 1px) con la mayor elevación. Entrada `animate-pop-in` de 0.2s con escala 0.96 y subida de 6px.
+Misma superficie que la tarjeta (24px de radio, borde 1px) con la mayor elevación. Entrada `animate-pop-in` de 0.2s con escala 0.96 y subida de 6px.
 
 ### Navigation (Rail: `rail`, `rail-link`)
 - **Style:** 16rem, blanco en claro (borde derecho 1px del color de bordes) y carbón en oscuro (borde blanco al 6 %); "Sesión" anclada al fondo; enlaces de 12px de radio con ícono SVG de 1.15rem y texto 0.875rem medio.
-- **Hover:** relleno blanco al 6 % y texto blanco. **Activo (`aria-current="page"`):** relleno violeta al 22 %, anillo interior violeta al 35 %, texto blanco e ícono #a898ff. Este ítem es el gesto de marca.
+- **Hover:** relleno blanco al 6 % y texto blanco. **Activo (`aria-current="page"`):** relleno violeta al 22 %, anillo interior violeta al 35 %, barra de acento violeta de 3px pegada al borde izquierdo, texto blanco e ícono #a898ff. Este ítem es el gesto de marca.
 - **Grupos:** `rail-titulo` pequeño, en mayúsculas, con 0.08em. **Salir (`rail-salir`):** rojo claro, con hover rojo tenue.
 - **Móvil:** el rail se desliza fuera de lienzo y se abre sobre un overlay.
 
