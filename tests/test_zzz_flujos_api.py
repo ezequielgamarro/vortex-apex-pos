@@ -416,8 +416,8 @@ def test_venta_baja_stock_y_anular_lo_devuelve(client, admin):
     assert ok.status_code == 200, ok.text
     a = ok.json()
     assert a["estado"] == "anulada" and Decimal(str(a["total_revertido"])) == 300
-    # OJO: stock_devuelto cuenta ÍTEMS (1), no unidades (3): ventas.py:477.
-    assert a["stock_devuelto"] == 1
+    # stock_devuelto son UNIDADES devueltas (antes contaba ítems: daba 1).
+    assert Decimal(str(a["stock_devuelto"])) == 3
     assert _stock(client, admin, p["id"]) == 10
 
     # Ya anulada: 409. Venta inexistente: 404.
@@ -433,6 +433,24 @@ def test_venta_baja_stock_y_anular_lo_devuelve(client, admin):
         json={"motivo": "x", "password": ADMIN_PASS},
     )
     assert nada.status_code == 404
+
+
+def test_producto_vendido_no_se_puede_borrar_409(client, admin):
+    """Un producto con ventas se desactiva, no se borra (antes daba 500)."""
+    p = _crear_producto(client, admin, precio="50", stock="5")
+    _asegurar_caja(client, admin)
+    v = _vender(client, admin, [{"producto_id": p["id"], "cantidad": 1}])
+    assert v.status_code == 201, v.text
+
+    borrar = client.delete(f"/api/productos/{p['id']}", headers=admin)
+    assert borrar.status_code == 409, borrar.text
+    assert "Desactivalo" in borrar.json()["detail"]
+    assert client.get(f"/api/productos/{p['id']}", headers=admin).status_code == 200
+
+    hd = client.get("/api/ventas/historial-detallado", headers=admin)
+    assert hd.status_code == 200, hd.text
+    mia = next(x for x in hd.json() if x["id"] == v.json()["id"])
+    assert mia["items"][0]["nombre_producto"] == p["nombre"]
 
 
 def test_venta_stock_insuficiente_y_cajero_no_anula(client, admin, cajero):
