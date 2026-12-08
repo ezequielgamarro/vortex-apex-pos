@@ -32,7 +32,7 @@
   <div class="flex flex-col flex-1 min-w-0 h-full min-h-0">
 
     <!-- Header: altura fija; shrink-0 evita que el flex-column lo comprima. -->
-    <header class="z-20 flex items-center gap-4 px-4 sm:px-6 h-16 shrink-0 bg-pos-card border-b border-pos-secondary/70">
+    <header class="z-20 flex items-center gap-4 px-4 sm:px-6 h-16 shrink-0 app-topbar">
       <button id="menu-toggle" class="icon-btn -ml-2 lg:hidden" type="button" aria-label="Abrir menú">
         <svg class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16"/></svg>
       </button>
@@ -118,15 +118,15 @@
           <!-- Resumen y cobro (fijo al fondo, no scrollea) -->
           <div class="border-t border-pos-secondary/70 p-4 space-y-3 shrink-0 bg-pos-bg/60">
             <!-- Subtotal y descuentos: se conservan ocultos (los usa pos.js). -->
-            <span class="hidden" id="carrito-subtotal">$0.00</span>
-            <span class="hidden" id="carrito-descuentos">-$0.00</span>
+            <span class="hidden" id="carrito-subtotal">$0</span>
+            <span class="hidden" id="carrito-descuentos">-$0</span>
 
             <div class="flex items-end justify-between gap-3">
               <div class="flex flex-col">
                 <span class="text-sm font-semibold text-pos-text-head">Total</span>
                 <span id="fila-vuelto" class="hidden text-xs text-pos-text-body/70">Vuelto <span id="vuelto-monto" class="font-bold text-pos-success">$0</span></span>
               </div>
-              <span class="text-3xl font-bold tracking-tight text-pos-text-head" id="carrito-total">$0.00</span>
+              <span class="text-3xl font-bold tracking-tight text-pos-text-head" id="carrito-total">$0</span>
             </div>
 
             <!-- Método de pago + "Paga con" (efectivo) en la misma fila -->

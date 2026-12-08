@@ -456,7 +456,7 @@ function renderCarrito() {
   if (!carrito.length) {
     cont.innerHTML = '<div class="vacio"><svg class="h-9 w-9 opacity-60" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="20" r="1"/><circle cx="18" cy="20" r="1"/><path d="M3 4h2l2.4 11.2a2 2 0 0 0 2 1.6h7.7a2 2 0 0 0 2-1.5L21 8H6"/></svg><p class="font-semibold text-pos-text-head">El carrito está vacío</p><p>Escaneá un código o tocá un producto para empezar.</p></div>';
     $('carrito-subtotal').textContent = money(0);
-    $('carrito-descuentos').textContent = '-$0.00';
+    $('carrito-descuentos').textContent = '-$0';
     $('carrito-total').textContent = money(0);
     actualizarEncabezadoCarrito();
     return;
@@ -494,7 +494,7 @@ function renderCarrito() {
   });
 
   $('carrito-subtotal').textContent = money(subtotal);
-  $('carrito-descuentos').textContent = '-$0.00';
+  $('carrito-descuentos').textContent = '-$0';
   $('carrito-total').textContent = money(subtotal);
 
   cont.querySelectorAll('[data-quitar]').forEach((btn) =>
