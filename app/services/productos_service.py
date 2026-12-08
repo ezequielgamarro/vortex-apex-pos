@@ -13,8 +13,8 @@ from uuid import UUID
 
 from sqlalchemy.orm import Session
 
-from app.models import Producto, now_utc
-from app.services.errores import DatoInvalido, NoEncontrado
+from app.models import Producto, VentaItem, now_utc
+from app.services.errores import Conflicto, DatoInvalido, NoEncontrado
 
 # Un texto que empieza con estos caracteres lo interpreta Excel como fórmula.
 _INICIOS_FORMULA = ("=", "+", "-", "@", "\t", "\r")
@@ -213,9 +213,22 @@ def editar_producto(db: Session, producto_id: UUID, datos: dict) -> Producto:
 
 
 def eliminar_producto(db: Session, producto_id: UUID) -> None:
-    """Elimina un producto del catálogo de forma definitiva."""
+    """Elimina un producto del catálogo de forma definitiva.
+
+    Si ya se vendió no se puede borrar: las ventas lo referencian y perderían
+    el detalle del ticket. En ese caso se pide desactivarlo (antes la base
+    rechazaba el borrado y el usuario veía un error 500 genérico).
+    """
     try:
         target = _obtener(db, producto_id)
+        vendido = (
+            db.query(VentaItem.id).filter(VentaItem.producto_id == producto_id).first()
+        )
+        if vendido is not None:
+            raise Conflicto(
+                f"'{target.nombre}' tiene ventas registradas y no se puede eliminar. "
+                "Desactivalo para que no aparezca en el punto de venta."
+            )
         db.delete(target)
         db.commit()
     except Exception:

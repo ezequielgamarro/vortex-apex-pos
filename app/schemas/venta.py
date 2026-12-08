@@ -186,7 +186,7 @@ class AnulacionOut(BaseModel):
     folio: str
     estado: str
     total_revertido: Decimal
-    stock_devuelto: int
+    stock_devuelto: Decimal  # unidades devueltas al inventario
     saldo_cc_ajustado: Optional[Decimal] = None
     mensaje: str
 

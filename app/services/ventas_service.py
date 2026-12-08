@@ -349,14 +349,14 @@ def anular_venta(db: Session, venta: Venta, anulada_por: str, motivo) -> dict:
             )
 
         # 1) Revertir stock ítem por ítem.
-        stock_total = 0
+        stock_total = Decimal("0")  # unidades devueltas (no ítems)
         for it in venta.items:
             producto = db.query(Producto).filter(Producto.id == it.producto_id).first()
             if producto is None:
                 continue
             producto.stock = Decimal(producto.stock or 0) + Decimal(it.cantidad)
             producto.actualizado_en = now_utc()
-            stock_total += 1
+            stock_total += Decimal(it.cantidad)
 
         # 2) Revertir saldo de cuenta corriente (si fue fiado).
         saldo_cc_ajustado = None
