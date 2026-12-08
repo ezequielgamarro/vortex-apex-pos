@@ -91,3 +91,6 @@ docker-data/
 # Docker
 *.pid
 
+
+# Verificación (skill verify-pos): instancia descartable y evidencia local.
+.verify/
