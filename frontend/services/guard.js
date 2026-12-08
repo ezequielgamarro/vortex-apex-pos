@@ -36,8 +36,12 @@
   var USER_KEY = 'user';
   var ROLE_KEY = 'rol';      // cache local del rol
 
-  function apiBase() {
-    return window.API_BASE_URL || 'http://127.0.0.1:8000/api';
+  // Única vía al backend: api.js (módulo ES). Este archivo es un script
+  // clásico (corre antes que las vistas), así que lo carga con import()
+  // dinámico, con ruta relativa a este .js. Sin efectos globales: el guard
+  // decide qué hacer con 401/402.
+  function pedir(path, opciones) {
+    return import('./api.js').then(function (m) { return m.pedirSinEfectos(path, opciones); });
   }
 
   function forceLogout() {
@@ -336,21 +340,13 @@
     // /perfil para datos de visualización y, si el JWT no trajo rol, como
     // fuente secundaria (el backend refleja el rol actual del usuario).
     try {
-      var res = await fetch(apiBase() + '/auth/perfil', {
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': 'Bearer ' + token,
-        },
-      });
-      if (res.status === 401 || res.status === 403) {
+      perfil = await pedir('/auth/perfil');
+      rol = rol || perfil.rol || localStorage.getItem(ROLE_KEY);
+    } catch (err) {
+      if (err.status === 401 || err.status === 403) {
         forceLogout();
         return;
       }
-      if (res.ok) {
-        perfil = await res.json();
-        rol = rol || perfil.rol || localStorage.getItem(ROLE_KEY);
-      }
-    } catch (err) {
       // Backend inalcanzable: conservar el rol del JWT / cache (sin degradar).
       console.warn('[guard.js] No se pudo validar la sesión en el backend:', err.message);
     }
@@ -385,17 +381,9 @@
     // dato de configuración global; si la consulta falla, se conserva el valor
     // previo (o vacío) y la impresión no se rompe.
     try {
-      var cfgRes = await fetch(apiBase() + '/configuracion', {
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': 'Bearer ' + token,
-        },
-      });
-      if (cfgRes.ok) {
-        var cfg = await cfgRes.json();
-        if (cfg && typeof cfg.nombre === 'string') {
-          window.NEGOCIO_NOMBRE = cfg.nombre;
-        }
+      var cfg = await pedir('/configuracion');
+      if (cfg && typeof cfg.nombre === 'string') {
+        window.NEGOCIO_NOMBRE = cfg.nombre;
       }
     } catch (cfgErr) {
       console.warn('[guard.js] No se pudo cargar el nombre del negocio:', cfgErr.message);
@@ -415,14 +403,8 @@
 
     // 3.5) Banner proactivo de licencia (por_vencer o gracia)
     try {
-      var licRes = await fetch(apiBase() + '/licencia/estado', {
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': 'Bearer ' + token,
-        },
-      });
-      if (licRes.ok) {
-        var lic = await licRes.json();
+      var lic = await pedir('/licencia/estado');
+      if (lic) {
 
         // GUARDIA DE ENTRADA: si la licencia está vencida (bloqueada), se
         // redirige a la pantalla de bloqueo/activación ANTES de renderizar la

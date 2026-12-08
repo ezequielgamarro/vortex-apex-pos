@@ -12,8 +12,10 @@
   var form = document.getElementById('recuperar-form');
   if (!form) return;
 
-  function apiBase() {
-    return window.API_BASE_URL || 'http://127.0.0.1:8000/api';
+  // Única vía al backend: api.js (módulo ES). Este archivo es un script
+  // clásico, así que lo carga con import() dinámico (ruta relativa a este .js).
+  function pedir(path, opciones) {
+    return import('./api.js').then(function (m) { return m.pedirSinEfectos(path, opciones); });
   }
   function val(id) {
     var el = document.getElementById(id);
@@ -32,8 +34,7 @@
 
   async function cargarHuella() {
     try {
-      var res = await fetch(apiBase() + '/setup/huella');
-      var data = await res.json();
+      var data = await pedir('/setup/huella', { auth: false });
       var el = document.getElementById('rec-huella');
       if (el) {
         el.value = data.huella || '';
@@ -69,18 +70,11 @@
     var textoOriginal = btn.textContent;
     btn.textContent = 'Cambiando...';
     try {
-      var res = await fetch(apiBase() + '/setup/recuperar', {
+      await pedir('/setup/recuperar', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ codigo: codigo, email: email, password: password }),
+        auth: false,
+        body: { codigo: codigo, email: email, password: password },
       });
-      var data = null;
-      try { data = await res.json(); } catch (_) { /* cuerpo vacío */ }
-      if (!res.ok) {
-        throw new Error(data && typeof data.detail === 'string'
-          ? data.detail
-          : 'Revisa los datos ingresados.');
-      }
       mostrar('rec-ok', 'Listo: contraseña cambiada. Te llevamos al inicio de sesión…');
       setTimeout(function () { window.location.href = 'login.html'; }, 1800);
     } catch (err) {

@@ -18,8 +18,10 @@
   var TOKEN_KEY = 'token';
   var USER_KEY = 'user';
 
-  function apiBase() {
-    return window.API_BASE_URL || 'http://127.0.0.1:8000/api';
+  // Única vía al backend: api.js (módulo ES). Este archivo es un script
+  // clásico, así que lo carga con import() dinámico (ruta relativa a este .js).
+  function pedir(path, opciones) {
+    return import('./api.js').then(function (m) { return m.pedirSinEfectos(path, opciones); });
   }
   function getToken() { return localStorage.getItem(TOKEN_KEY); }
   function setToken(t) { localStorage.setItem(TOKEN_KEY, t); }
@@ -37,22 +39,13 @@
     var token = getToken();
     if (!token) return null;
     try {
-      var res = await fetch(apiBase() + '/auth/perfil', {
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': 'Bearer ' + token,
-        },
-      });
-      if (!res.ok) {
-        if (res.status === 401 || res.status === 403) clearSession();
-        return null;
-      }
-      var perfil = await res.json();
+      var perfil = await pedir('/auth/perfil');
       localStorage.setItem(USER_KEY, JSON.stringify(perfil));
       localStorage.setItem('rol', perfil.rol || 'cajero');
       return perfil;
     } catch (err) {
-      console.warn('[auth.js] No se pudo obtener el perfil:', err.message);
+      if (err.status === 401 || err.status === 403) clearSession();
+      else if (!err.status) console.warn('[auth.js] No se pudo obtener el perfil:', err.message);
       return null;
     }
   }
@@ -69,21 +62,12 @@
     body.set('username', email);
     body.set('password', password);
 
-    var res = await fetch(apiBase() + '/auth/login', {
+    var data = await pedir('/auth/login', {
       method: 'POST',
+      auth: false,
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
       body: body.toString(),
     });
-
-    if (!res.ok) {
-      var detail = 'Credenciales incorrectas';
-      try { var b = await res.json(); if (b && b.detail) detail = b.detail; } catch (_) {}
-      var err = new Error(detail);
-      err.status = res.status;
-      throw err;
-    }
-
-    var data = await res.json();
     if (!data || !data.access_token) {
       throw new Error('El servidor no devolvió un token de acceso');
     }
@@ -120,9 +104,7 @@
    */
   async function irAlAsistenteSiHaceFalta() {
     try {
-      var res = await fetch(apiBase() + '/setup/estado');
-      if (!res.ok) return;
-      var estado = await res.json();
+      var estado = await pedir('/setup/estado', { auth: false });
       if (estado && estado.necesita_setup) window.location.replace('setup.html');
     } catch (_) { /* sin backend: se queda en el login */ }
   }

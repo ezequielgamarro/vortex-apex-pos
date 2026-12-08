@@ -117,9 +117,7 @@ async function handleResponse(response) {
     throw err;
   }
 
-  if (response.status === 204) return null;
-  const text = await response.text();
-  return text ? JSON.parse(text) : null;
+  return leerCuerpo(response);
 }
 
 /**
@@ -131,22 +129,39 @@ async function handleResponse(response) {
  * @param {Object} options - { method, body, headers }
  */
 export async function authFetch(path, options = {}) {
-  const { method = 'GET', body, headers, auth = true } = options;
+  // fetch lanza TypeError cuando no hay servidor (backend apagado).
+  return handleResponse(await enviar(path, options));
+}
 
+/**
+ * Igual que authFetch pero SIN efectos globales: no cierra la sesión, no
+ * redirige y no dispara `licencia-vencida`. Para los scripts que deciden por
+ * su cuenta qué hacer con un 401/402 (login, setup, recuperar y guard).
+ * Lanza un Error con `.status` si la respuesta no es 2xx.
+ */
+export async function pedirSinEfectos(path, options = {}) {
+  const response = await enviar(path, options);
+  if (!response.ok) {
+    const err = new Error(await parseDetail(response));
+    err.status = response.status;
+    throw err;
+  }
+  return leerCuerpo(response);
+}
+
+async function enviar(path, { method = 'GET', body, headers, auth = true } = {}) {
   const config = { method, headers: buildHeaders(headers) };
   if (!auth) config.headers.delete('Authorization'); // rutas públicas (login)
-
   if (body !== undefined && body !== null) {
     config.body = typeof body === 'string' ? body : JSON.stringify(body);
   }
+  return fetch(`${baseUrl()}${path}`, config);
+}
 
-  try {
-    const response = await fetch(`${baseUrl()}${path}`, config);
-    return handleResponse(response);
-  } catch (err) {
-    // fetch lanza TypeError cuando no hay servidor (backend apagado).
-    throw err;
-  }
+async function leerCuerpo(response) {
+  if (response.status === 204) return null;
+  const text = await response.text();
+  return text ? JSON.parse(text) : null;
 }
 
 /**
