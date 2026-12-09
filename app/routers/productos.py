@@ -245,8 +245,14 @@ async def importar_productos(
                 status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
                 detail=f"El archivo supera el máximo de {_MAX_IMPORT_BYTES // (1024 * 1024)} MB.",
             )
-        wb = load_workbook(io.BytesIO(contenido), data_only=True, read_only=True)
-        ws = wb.active
+        try:
+            wb = load_workbook(io.BytesIO(contenido), data_only=True, read_only=True)
+            ws = wb.active
+        except Exception:  # zip roto, xml inválido, otro formato renombrado...
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="No se pudo leer el archivo. Abrilo en Excel, guardalo como .xlsx y probá de nuevo.",
+            )
 
         filas = []
         for fila_xl in ws.iter_rows(values_only=True):

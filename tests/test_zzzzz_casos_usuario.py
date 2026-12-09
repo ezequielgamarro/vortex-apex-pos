@@ -955,10 +955,6 @@ def test_importar_archivo_que_no_es_xlsx_400(client, admin):
     assert r.status_code == 400
 
 
-@pytest.mark.xfail(
-    reason="BUG: un .xlsx corrupto da 500 'Error al importar' en vez de 400 con mensaje claro",
-    strict=True,
-)
 def test_importar_xlsx_corrupto_da_400_y_no_500(client, admin):
     r = _importar(client, admin, b"esto no es un zip", nombre="roto.xlsx")
     assert r.status_code in (400, 422), r.text
@@ -1000,10 +996,6 @@ def test_importar_solo_encabezado_no_crea_nada(client, admin):
     assert r.status_code == 200 and r.json()["creados"] == 0
 
 
-@pytest.mark.xfail(
-    reason='BUG: la importacion no valida stock/costo negativos (importar_filas) y los guarda',
-    strict=True,
-)
 def test_importar_stock_o_costo_negativo_se_omite_la_fila(client, admin):
     uid = uuid.uuid4().hex[:6]
     contenido = _xlsx(
@@ -1018,10 +1010,6 @@ def test_importar_stock_o_costo_negativo_se_omite_la_fila(client, admin):
     assert r.json()["creados"] == 0 and r.json()["omitidos"] == 2
 
 
-@pytest.mark.xfail(
-    reason='BUG: la importacion no aplica los limites del schema (nombre<=200, precio<=999999999)',
-    strict=True,
-)
 def test_importar_nombre_largo_o_precio_enorme_se_omite_la_fila(client, admin):
     uid = uuid.uuid4().hex[:6]
     contenido = _xlsx(
