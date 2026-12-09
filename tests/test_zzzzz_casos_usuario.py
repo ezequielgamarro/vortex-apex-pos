@@ -773,10 +773,6 @@ def test_caja_venta_sin_caja_propia_no_usa_la_ajena(client, admin, cajero_a, caj
 # ===========================================================================
 # PRODUCTOS
 # ===========================================================================
-@pytest.mark.xfail(
-    reason='BUG: codigo de barras repetido al crear da 500 (IntegrityError sin traducir) en vez de 409',
-    strict=True,
-)
 def test_producto_codigo_de_barras_duplicado_al_crear_409(client, admin):
     p = _crear_producto(client, admin)
     r = client.post(
@@ -787,10 +783,6 @@ def test_producto_codigo_de_barras_duplicado_al_crear_409(client, admin):
     assert r.status_code == 409, r.text
 
 
-@pytest.mark.xfail(
-    reason='BUG: codigo de barras repetido al editar da 500 en vez de 409',
-    strict=True,
-)
 def test_producto_codigo_de_barras_duplicado_al_editar_409(client, admin):
     a = _crear_producto(client, admin)
     b = _crear_producto(client, admin)
@@ -817,10 +809,6 @@ def test_producto_dos_productos_sin_codigo_de_barras_conviven(client, admin):
         assert r.status_code == 201, r.text
 
 
-@pytest.mark.xfail(
-    reason="BUG: codigo_barras '' (campo en blanco) se guarda como texto vacio y el segundo producto da 500 por UNIQUE; deberia normalizarse a NULL",
-    strict=True,
-)
 def test_producto_dos_productos_con_codigo_vacio_conviven(client, admin):
     """Un campo de código dejado en blanco ('') no debe chocar con otro igual."""
     for _ in range(2):
@@ -837,19 +825,11 @@ def test_producto_nombre_vacio_422(client, admin):
     assert r.status_code == 422
 
 
-@pytest.mark.xfail(
-    reason='BUG: ProductoCreate acepta nombre de solo espacios (min_length no recorta)',
-    strict=True,
-)
 def test_producto_nombre_solo_espacios_se_rechaza(client, admin):
     r = client.post("/api/productos", headers=admin, json={"nombre": "     ", "precio": "10"})
     assert r.status_code in (400, 422), r.text
 
 
-@pytest.mark.xfail(
-    reason='BUG: ProductoUpdate acepta nombre de solo espacios',
-    strict=True,
-)
 def test_producto_editar_nombre_a_solo_espacios_se_rechaza(client, admin):
     p = _crear_producto(client, admin)
     r = client.patch(f"/api/productos/{p['id']}", headers=admin, json={"nombre": "   "})
@@ -948,10 +928,6 @@ def test_producto_patch_vacio_400(client, admin):
     assert client.patch(f"/api/productos/{p['id']}", headers=admin, json={}).status_code == 400
 
 
-@pytest.mark.xfail(
-    reason='BUG: ajustar_stock permite +0.5 en producto por unidad (queda stock 5.5)',
-    strict=True,
-)
 def test_producto_ajuste_de_stock_fraccionario_en_unidad_entera(client, admin):
     p = _crear_producto(client, admin, stock="5", tipo_unidad="unidad")
     r = client.patch(f"/api/productos/{p['id']}/stock", headers=admin, params={"cantidad": "0.5"})

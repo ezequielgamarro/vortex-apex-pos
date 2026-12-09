@@ -11,6 +11,7 @@ from decimal import Decimal, InvalidOperation
 from typing import List, Optional
 from uuid import UUID
 
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.models import Producto, VentaItem, now_utc
@@ -165,6 +166,13 @@ def ajustar_stock(db: Session, producto_id: UUID, cantidad: Decimal) -> Producto
     """
     try:
         producto = _obtener(db, producto_id)
+        if (
+            producto.tipo_unidad not in Producto.TIPOS_UNIDAD_CONTINUOS
+            and cantidad != cantidad.to_integral_value()
+        ):
+            raise DatoInvalido(
+                f"'{producto.nombre}' se cuenta por unidades: el ajuste tiene que ser un número entero."
+            )
         nuevo_stock = Decimal(producto.stock) + cantidad
         if nuevo_stock < 0:
             raise DatoInvalido(
@@ -181,12 +189,23 @@ def ajustar_stock(db: Session, producto_id: UUID, cantidad: Decimal) -> Producto
         raise
 
 
+def _commit_o_codigo_repetido(db: Session, codigo: str | None) -> None:
+    """Commit; si choca el UNIQUE del código de barras, Conflicto (409) claro."""
+    try:
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        if "codigo_barras" in str(exc.orig):
+            raise Conflicto(f"Ya existe un producto con el código de barras «{codigo}».")
+        raise
+
+
 def crear_producto(db: Session, datos: dict) -> Producto:
     """Registra un nuevo producto en el catálogo."""
     try:
         nuevo = Producto(**datos)
         db.add(nuevo)
-        db.commit()
+        _commit_o_codigo_repetido(db, datos.get("codigo_barras"))
         db.refresh(nuevo)
         return nuevo
     except Exception:
@@ -214,7 +233,7 @@ def editar_producto(db: Session, producto_id: UUID, datos: dict) -> Producto:
         for campo, valor in datos.items():
             setattr(target, campo, valor)
         target.actualizado_en = now_utc()
-        db.commit()
+        _commit_o_codigo_repetido(db, datos.get("codigo_barras"))
         db.refresh(target)
         return target
     except Exception:

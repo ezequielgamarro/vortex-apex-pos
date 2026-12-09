@@ -309,10 +309,12 @@ def crear_producto(
     """Registra un nuevo producto en el catálogo."""
     try:
         return productos_service.crear_producto(db, producto.model_dump())
+    except ErrorDeNegocio:
+        raise
     except Exception as exc:  # pragma: no cover
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=detalle_error_interno("Error al crear el producto (posible duplicado de código de barras)", exc),
+            detail=detalle_error_interno("Error al crear el producto", exc),
         )
 
 
