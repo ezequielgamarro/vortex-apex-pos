@@ -9,6 +9,8 @@ Lo que depende del transporte (rate limit del login, 401 con
 
 from __future__ import annotations
 
+import re
+
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -77,6 +79,10 @@ def listar_usuarios(db: Session, email_consulta: str) -> list[Usuario]:
     return consulta.all()
 
 
+# Forma mínima de un correo: algo@algo.dominio, sin espacios.
+_EMAIL_VALIDO = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+
+
 def cambiar_rol(db: Session, user_id: int, rol: str, actor_id: int, actor_email: str) -> Usuario:
     """Cambia el rol de un usuario ('admin' o 'cajero')."""
     if rol not in ROLES_VALIDOS:
@@ -91,6 +97,12 @@ def cambiar_rol(db: Session, user_id: int, rol: str, actor_id: int, actor_email:
     # El SuperAdmin no puede degradarse a sí mismo (perdería el control total).
     if target.id == actor_id and es_superadmin(actor_email) and rol != "admin":
         raise DatoInvalido("El SuperAdministrador no puede quitarse su propio rol.")
+    # Nadie se quita a sí mismo el rol de admin: quien cambia roles es admin
+    # activo, así que esto también evita que el sistema quede sin admin.
+    if target.id == actor_id and rol != "admin":
+        raise DatoInvalido(
+            "No podés quitarte tu propio rol de administrador: pedíselo a otro administrador."
+        )
     target.rol = rol
     db.commit()
     db.refresh(target)
@@ -115,11 +127,13 @@ def crear_usuario(
     rol = rol.strip().lower()
     if rol not in ROLES_VALIDOS:
         raise DatoInvalido(_MSJ_ROL_INVALIDO)
-    if len(password or "") < 6:
+    if len(password or "") < 6 or not password.strip():
         raise DatoInvalido("La contraseña debe tener al menos 6 caracteres.")
+    if not (nombre or "").strip():
+        raise DatoInvalido("Ingresá el nombre del usuario.")
 
     email = email.strip().lower()
-    if not email or "@" not in email:
+    if not _EMAIL_VALIDO.match(email):
         raise DatoInvalido("Ingresa un correo electrónico válido.")
 
     if db.query(Usuario).filter(Usuario.email == email).first() is not None:

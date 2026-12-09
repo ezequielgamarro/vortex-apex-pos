@@ -1087,29 +1087,17 @@ def test_usuario_password_corta_400(client, admin):
         assert _crear_usuario_api(client, admin, password=pw).status_code == 400, pw
 
 
-@pytest.mark.xfail(
-    reason='BUG: crear_usuario acepta contrasena de solo espacios (len>=6 sin recortar)',
-    strict=True,
-)
 def test_usuario_password_de_solo_espacios_se_rechaza(client, admin):
     r = _crear_usuario_api(client, admin, password="        ")
     assert r.status_code in (400, 422), r.text
 
 
-@pytest.mark.xfail(
-    reason="BUG: crear_usuario solo exige que el correo tenga '@': acepta 'x@'",
-    strict=True,
-)
 def test_usuario_email_sin_formato_valido_se_rechaza(client, admin):
     for email in ("sin-arroba", "", "   ", f"x{uuid.uuid4().hex[:6]}@", "@dominio.test", "a b@c.test"):
         r = _crear_usuario_api(client, admin, email=email)
         assert r.status_code in (400, 422), (email, r.text)
 
 
-@pytest.mark.xfail(
-    reason='BUG: AdminCrearUsuario acepta nombre de solo espacios y guarda nombre_completo vacio',
-    strict=True,
-)
 def test_usuario_nombre_vacio_o_solo_espacios_se_rechaza(client, admin):
     assert _crear_usuario_api(client, admin, nombre="").status_code in (400, 422)
     r = _crear_usuario_api(client, admin, nombre="    ")
@@ -1135,10 +1123,6 @@ def test_usuario_admin_no_puede_desactivarse_a_si_mismo(client, usuarios, admin)
     assert client.get("/api/auth/perfil", headers=admin).status_code == 200
 
 
-@pytest.mark.xfail(
-    reason='BUG: cambiar_rol deja que un admin se degrade a si mismo (o al ultimo admin): el sistema puede quedar sin admin',
-    strict=True,
-)
 def test_usuario_admin_no_puede_quitarse_su_propio_rol_de_admin(client, admin):
     """Un admin que se degrada a cajero deja de poder gestionar el sistema."""
     otro_admin = _usuario_nuevo(client, rol="admin")
