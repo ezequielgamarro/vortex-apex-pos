@@ -373,10 +373,10 @@ def importar_filas(db: Session, filas: list) -> dict:
                 else:
                     db.add(Producto(codigo_barras=codigo, **datos))
                     creados += 1
-            except ValueError as ve:
-                omitidos += 1
-                errores.append({"fila": num, "error": str(ve)})
-            except Exception as e:  # fila problemática: reportar y continuar
+            except (ValueError, TypeError, AttributeError) as e:
+                # Dato de la fila inválido: se reporta y se sigue. Un error de
+                # la base (SQLAlchemyError) NO es culpa de la fila: corta la
+                # importación entera y se revierte abajo.
                 omitidos += 1
                 errores.append({"fila": num, "error": str(e)})
 
