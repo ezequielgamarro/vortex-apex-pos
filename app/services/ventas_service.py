@@ -400,8 +400,8 @@ def anular_venta(db: Session, venta: Venta, anulada_por: str, motivo) -> dict:
                     cliente.saldo_deuda = Decimal(cliente.saldo_deuda or 0) - Decimal(
                         mov.monto
                     )
-                    if cliente.saldo_deuda < 0:
-                        cliente.saldo_deuda = Decimal("0")
+                    # Si ya la había pagado, el cargo anulado queda como
+                    # saldo a favor (negativo) en vez de perderse.
                     saldo_cc_ajustado = cliente.saldo_deuda
                     # Movimiento compensatorio (auditoría; no se borra el cargo).
                     db.add(

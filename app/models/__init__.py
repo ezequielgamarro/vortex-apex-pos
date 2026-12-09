@@ -340,7 +340,8 @@ class Cliente(Base):
     id = Column(Integer, primary_key=True, index=True)
     nombre = Column(String(200), nullable=False)
     telefono = Column(String(60), nullable=True)
-    # Saldo actual de deuda del cliente (mayor = debe más).
+    # Saldo actual de deuda del cliente (mayor = debe más). Negativo = saldo a
+    # favor: pagó de más y se descuenta de la próxima venta fiada.
     saldo_deuda = Column(Numeric(12, 2), nullable=False, default=0)
     activo = Column(Boolean, nullable=False, default=True)
     creado_en = Column(DateTime, nullable=False, default=now_utc)

@@ -1200,15 +1200,21 @@ def test_abono_cero_negativo_o_texto_422(client, admin):
         assert r.status_code == 422, (monto, r.text)
 
 
-def test_abono_mayor_a_la_deuda_deja_saldo_cero_y_no_negativo(client, admin):
+def test_abono_mayor_a_la_deuda_queda_como_saldo_a_favor(client, admin):
     p = _crear_producto(client, admin, precio="100", stock="10")
     _asegurar_caja(client, admin)
     cli = _cliente(client, admin)
     assert _vender(client, admin, [_linea(p, 1)], metodo="cuenta_corriente", cliente_id=cli["id"]).status_code == 201
     r = client.post(f"/api/clientes/{cli['id']}/abonos", headers=admin, json={"monto": "250"})
     assert r.status_code == 201, r.text
-    # OJO: el sobrante (150) no queda como saldo a favor: se pierde en el registro de la cuenta.
-    assert D(r.json()["saldo_deuda"]) == 0
+    # El sobrante (150) queda a favor: saldo negativo.
+    assert D(r.json()["saldo_deuda"]) == -150
+    # La próxima venta fiada lo consume.
+    assert _vender(client, admin, [_linea(p, 1)], metodo="cuenta_corriente", cliente_id=cli["id"]).status_code == 201
+    assert D(client.get(f"/api/clientes/{cli['id']}", headers=admin).json()["saldo_deuda"]) == -50
+    # No figura entre los deudores.
+    deudores = client.get("/api/clientes", headers=admin, params={"solo_deudores": "true"}).json()
+    assert cli["id"] not in [c["id"] for c in deudores]
 
 
 def test_abono_no_se_acredita_en_la_caja_de_otro_usuario(client, admin, cajero_b):
@@ -1243,7 +1249,7 @@ def test_saldo_vuelve_a_cero_al_anular_una_venta_fiada(client, admin):
     assert _stock(client, admin, p["id"]) == 10
 
 
-def test_anular_fiada_con_abono_parcial_no_deja_saldo_negativo_ni_a_favor_perdido(client, admin):
+def test_anular_fiada_con_abono_parcial_deja_lo_pagado_a_favor(client, admin):
     p = _crear_producto(client, admin, precio="100", stock="10")
     _asegurar_caja(client, admin)
     cli = _cliente(client, admin)
@@ -1251,9 +1257,8 @@ def test_anular_fiada_con_abono_parcial_no_deja_saldo_negativo_ni_a_favor_perdid
     client.post(f"/api/clientes/{cli['id']}/abonos", headers=admin, json={"monto": "80"})
     assert _anular(client, admin, v["id"]).status_code == 200
     saldo = D(client.get(f"/api/clientes/{cli['id']}", headers=admin).json()["saldo_deuda"])
-    # OJO: el cliente pagó 80 y la venta se anuló: la deuda queda en 0 y los 80 cobrados no
-    # quedan registrados como saldo a favor (no existe ese concepto en el sistema).
-    assert saldo == 0
+    # Pagó 80 de una venta que se anuló: esos 80 quedan a favor.
+    assert saldo == -80
 
 
 def test_cliente_en_deudores_solo_con_saldo_positivo(client, admin):

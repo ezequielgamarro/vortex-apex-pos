@@ -841,7 +841,12 @@ async function poblarSelectClienteCC() {
         clientesCC
           .map((c) => {
             const saldo = Number(c.saldo_deuda || 0);
-            const etiqueta = saldo > 0 ? `${c.nombre} (debe ${money(saldo)})` : c.nombre;
+            const etiqueta =
+              saldo > 0
+                ? `${c.nombre} (debe ${money(saldo)})`
+                : saldo < 0
+                  ? `${c.nombre} (a favor ${money(-saldo)})`
+                  : c.nombre;
             return `<option value="${esc(c.id)}">${esc(etiqueta)}</option>`;
           })
           .join('');
