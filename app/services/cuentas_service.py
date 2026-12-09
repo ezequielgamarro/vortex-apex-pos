@@ -64,7 +64,8 @@ def registrar_abono(
     """Registra un abono sobre la cuenta corriente de un cliente (atómico).
 
     1. Exige una caja abierta (el efectivo entra físicamente al turno).
-    2. Reduce `saldo_deuda` del cliente (nunca queda negativo).
+    2. Reduce `saldo_deuda` del cliente. Si paga de más, el saldo queda
+       negativo: es saldo a favor y se descuenta de la próxima venta fiada.
     3. Registra un MovimientoCuenta tipo 'abono'.
     4. Registra un ArqueoMovimiento 'ingreso' en la caja activa.
     """
@@ -79,8 +80,8 @@ def registrar_abono(
             raise DatoInvalido("El monto del abono debe ser mayor a cero.")
 
         deuda_actual = Decimal(cliente.saldo_deuda or 0)
-        # Permite "adelantos" (sobrante) marcando saldo 0 y sin negativos.
-        cliente.saldo_deuda = max(deuda_actual - monto, Decimal("0"))
+        # El sobrante no se pierde: queda como saldo a favor (negativo).
+        cliente.saldo_deuda = deuda_actual - monto
 
         concepto = (concepto or "").strip() or "Abono a cuenta corriente"
         db.add(

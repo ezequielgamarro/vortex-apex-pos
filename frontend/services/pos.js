@@ -339,7 +339,7 @@ function agregarPeso(mode) {
   }
 
   // Reutilizar línea existente del producto SOLO si el modo coincide (backend
-  // rechaza productos repetidos en una misma venta → una línea por producto).
+  // suma productos repetidos, pero una línea por producto se lee mejor).
   const idx = carrito.findIndex((l) => l.producto.id === p.id);
   if (idx >= 0) {
     const act = carrito[idx];
@@ -423,7 +423,7 @@ function agregarServicio() {
     color_bn: $('servicio-bn')?.value || null,
   };
 
-  // Una línea por producto (el backend rechaza productos repetidos). Si ya
+  // Una línea por producto (el backend también sumaría los repetidos). Si ya
   // existe, acumula la cantidad y actualiza la variante elegida.
   const idx = carrito.findIndex((l) => l.producto.id === p.id);
   if (idx >= 0) {
@@ -841,7 +841,12 @@ async function poblarSelectClienteCC() {
         clientesCC
           .map((c) => {
             const saldo = Number(c.saldo_deuda || 0);
-            const etiqueta = saldo > 0 ? `${c.nombre} (debe ${money(saldo)})` : c.nombre;
+            const etiqueta =
+              saldo > 0
+                ? `${c.nombre} (debe ${money(saldo)})`
+                : saldo < 0
+                  ? `${c.nombre} (a favor ${money(-saldo)})`
+                  : c.nombre;
             return `<option value="${esc(c.id)}">${esc(etiqueta)}</option>`;
           })
           .join('');

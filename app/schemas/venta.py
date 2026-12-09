@@ -85,18 +85,14 @@ class VentaCreate(BaseModel):
 
     @model_validator(mode="after")
     def validar_items(self) -> "VentaCreate":
-        """Valida que no haya productos repetidos, la cuenta corriente y,
-        en pagos en efectivo, que el monto abonado no sea menor al total.
+        """Valida la cuenta corriente y, en pagos en efectivo, que el monto abonado no sea menor al total.
 
         NOTA: el total definitivo se recalcula en el router contra los precios
         reales de la BD (defensa en profundidad). Aquí solo se valida que, si
         el cliente informa `paga_con` en efectivo, sea un monto positivo; la
         comparación contra el total autoritativo vive en `registrar_venta`.
         """
-        ids = [item.producto_id for item in self.items]
-        if len(ids) != len(set(ids)):
-            raise ValueError("No se pueden repetir productos en una misma venta.")
-
+        # Los productos repetidos se suman en `ventas_service.agrupar_items`.
         if self.metodo_pago == "cuenta_corriente" and not self.cliente_id:
             raise ValueError(
                 "Para ventas a cuenta corriente (fiado) es obligatorio indicar "
@@ -141,6 +137,8 @@ class VentaItemOut(BaseModel):
     cantidad: Decimal
     precio_unitario: Decimal
     descuento: Decimal
+    # Importe cobrado por el ítem (en ventas por importe no es cantidad × precio).
+    subtotal: Optional[Decimal] = None
 
     model_config = ConfigDict(from_attributes=True)
 

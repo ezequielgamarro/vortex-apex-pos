@@ -171,10 +171,7 @@ def _serializar_historial(venta: Venta) -> VentaHistorialOut:
             cantidad=Decimal(it.cantidad),
             precio_unitario=Decimal(it.precio_unitario),
             descuento=Decimal(it.descuento or 0),
-            subtotal=(
-                Decimal(it.cantidad) * Decimal(it.precio_unitario)
-                - Decimal(it.descuento or 0)
-            ),
+            subtotal=Decimal(it.importe_cobrado),
         )
         for it in venta.items
     ]
@@ -238,6 +235,7 @@ def obtener_detalle_venta(
                 cantidad=Decimal(it.cantidad),
                 precio_unitario=Decimal(it.precio_unitario),
                 descuento=Decimal(it.descuento),
+                subtotal=Decimal(it.importe_cobrado),
             )
             for it in venta.items
         ]
