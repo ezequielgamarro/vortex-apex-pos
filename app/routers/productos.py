@@ -327,7 +327,9 @@ def editar_producto(
 ):
     """Actualiza uno o más campos de un producto existente."""
     try:
-        return productos_service.editar_producto(db, producto_id, producto.model_dump())
+        return productos_service.editar_producto(
+            db, producto_id, producto.model_dump(exclude_unset=True)
+        )
     except ErrorDeNegocio:
         raise
     except HTTPException:
