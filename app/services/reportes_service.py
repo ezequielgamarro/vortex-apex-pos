@@ -35,6 +35,12 @@ _RANGO_MESES_DEFAULT = 6
 # Una venta anulada no es ingreso: no suma en reportes, ranking ni panel.
 # (IS NOT: una fila vieja con estado NULL cuenta como vigente.)
 _NO_ANULADA = Venta.estado.is_distinct_from("anulada")
+# Importe cobrado por ítem: el subtotal guardado o, en ventas anteriores a la
+# migración 0003, el recalculado (ver `VentaItem.importe_cobrado`).
+_IMPORTE_ITEM = func.coalesce(
+    VentaItem.subtotal,
+    VentaItem.cantidad * VentaItem.precio_unitario - VentaItem.descuento,
+)
 
 
 def _validar_rango(desde: date, hasta: date) -> None:
@@ -125,9 +131,7 @@ def productos_mas_vendidos(
         db.query(
             VentaItem.producto_id,
             func.sum(VentaItem.cantidad).label("cantidad_total"),
-            func.sum(
-                VentaItem.cantidad * VentaItem.precio_unitario - VentaItem.descuento
-            ).label("importe_total"),
+            func.sum(_IMPORTE_ITEM).label("importe_total"),
         )
         .filter(VentaItem.venta_id.in_(db.query(ventas_subq.c.id)))
         .group_by(VentaItem.producto_id)
@@ -234,9 +238,7 @@ def dashboard(db: Session, agrupacion: str, rango: int) -> DashboardOut:
         db.query(
             VentaItem.producto_id,
             func.sum(VentaItem.cantidad).label("cantidad_total"),
-            func.sum(
-                VentaItem.cantidad * VentaItem.precio_unitario - VentaItem.descuento
-            ).label("importe_total"),
+            func.sum(_IMPORTE_ITEM).label("importe_total"),
         )
         .filter(VentaItem.venta_id.in_(db.query(ventas_subq.c.id)))
         .group_by(VentaItem.producto_id)

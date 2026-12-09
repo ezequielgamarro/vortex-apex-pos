@@ -324,10 +324,25 @@ def test_venta_mismo_producto_en_dos_lineas_no_pasa_el_stock(client, admin):
     p = _crear_producto(client, admin, stock="5")
     _asegurar_caja(client, admin)
     r = _vender(client, admin, [_linea(p, 3), _linea(p, 3)])
-    assert r.status_code in (400, 422), r.text
+    assert r.status_code == 400, r.text
+    assert "requerido: 6" in r.json()["detail"]
     assert _stock(client, admin, p["id"]) == 5  # no se descontó nada
-    # OJO: el schema rechaza repetidos (422) en vez de sumarlos; el cajero tiene que
-    # unir las líneas a mano. Es discutible pero seguro: nunca vende de más.
+
+
+def test_venta_mismo_producto_en_dos_lineas_se_suma(client, admin):
+    """Escanear dos veces el mismo artículo suma las líneas en vez de dar error."""
+    p = _crear_producto(client, admin, precio="100", stock="10")
+    _asegurar_caja(client, admin)
+    r = _vender(client, admin, [_linea(p, 2), _linea(p, 3, descuento="10")])
+    assert r.status_code == 201, r.text
+    assert D(r.json()["total"]) == 490
+    d = client.get(f"/api/ventas/{r.json()['id']}/detalle", headers=admin).json()
+    assert len(d["items"]) == 1
+    assert D(d["items"][0]["cantidad"]) == 5 and D(d["items"][0]["descuento"]) == 10
+    assert _stock(client, admin, p["id"]) == 5
+    # Al anular vuelve todo el stock de la línea sumada.
+    assert _anular(client, admin, r.json()["id"]).status_code == 200
+    assert _stock(client, admin, p["id"]) == 10
 
 
 def test_venta_precio_y_total_manipulados_desde_el_cliente_se_ignoran(client, admin):
@@ -434,10 +449,6 @@ def test_venta_total_nunca_tiene_fracciones_de_centavo(client, admin):
         assert r.status_code in (400, 422)
 
 
-@pytest.mark.xfail(
-    reason="BUG: venta por importe en producto por peso muestra precio_unitario con muchos decimales (rebote del bruto/cantidad redondeada)",
-    strict=True,
-)
 def test_venta_por_importe_reconstruye_el_total_exacto_en_el_historial(client, admin):
     p = _crear_producto(client, admin, precio="3", stock="10", tipo_unidad="peso")
     _asegurar_caja(client, admin)
@@ -446,9 +457,20 @@ def test_venta_por_importe_reconstruye_el_total_exacto_en_el_historial(client, a
     assert D(r.json()["total"]) == 10
     d = client.get(f"/api/ventas/{r.json()['id']}/detalle", headers=admin).json()
     it = d["items"][0]
-    # El ticket debe poder reconstruirse: cantidad * precio_unitario == total cobrado.
-    assert D(it["cantidad"]) * D(it["precio_unitario"]) == 10
+    # El ticket muestra el precio de lista y lo cobrado exacto (no $9,999).
     assert D(it["precio_unitario"]) == 3
+    assert D(it["subtotal"]) == 10
+    hist = client.get("/api/ventas/historial-detallado", headers=admin).json()
+    fila = next(v for v in hist if v["id"] == r.json()["id"])
+    assert D(fila["items"][0]["subtotal"]) == 10
+    # Y el ranking de productos suma lo cobrado, no cantidad × precio.
+    hoy = date.today().isoformat()
+    rank = client.get(
+        "/api/reportes/mas-vendidos",
+        headers=admin,
+        params={"fecha_desde": hoy, "fecha_hasta": hoy, "limite": 1000},
+    ).json()
+    assert any(D(x["importe_total"]) == 10 for x in rank if x.get("producto_id") == p["id"]), rank
 
 
 def test_venta_de_producto_inactivo_400(client, admin):
