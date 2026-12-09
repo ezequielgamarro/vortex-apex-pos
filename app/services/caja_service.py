@@ -52,6 +52,21 @@ def puede_ver(caja: Arqueo, usuario_id: int | None, es_admin: bool) -> bool:
     return es_admin or caja.usuario_id == usuario_id
 
 
+def calcular_total_esperado(monto_inicial: Decimal, totales: dict) -> Decimal:
+    """Efectivo que debería haber en la gaveta (nunca negativo).
+
+    Inicial + ventas en efectivo + ingresos manuales - egresos manuales. Única
+    fuente de la fórmula: la usan el cierre y los resúmenes de caja.
+    """
+    total = (
+        monto_inicial
+        + totales["ventas_efectivo"]
+        + totales["ingresos_manuales"]
+        - totales["egresos_manuales"]
+    )
+    return max(total, Decimal("0"))
+
+
 def _calcular_totales(db: Session, caja: Arqueo) -> dict:
     """Calcula los totales económicos de un arqueo (turno de caja).
 
@@ -208,14 +223,7 @@ def cerrar_caja(db: Session, usuario_id: int | None, cierre: ArqueoCierre) -> di
         monto_inicial = Decimal(caja.monto_inicial or 0)
         totales = _calcular_totales(db, caja)
 
-        total_esperado = (
-            monto_inicial
-            + totales["ventas_efectivo"]
-            + totales["ingresos_manuales"]
-            - totales["egresos_manuales"]
-        )
-        if total_esperado < 0:
-            total_esperado = Decimal("0")
+        total_esperado = calcular_total_esperado(monto_inicial, totales)
 
         monto_final = cierre.monto_final
         diferencia = monto_final - total_esperado

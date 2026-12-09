@@ -177,14 +177,7 @@ def _serializar_resumen(caja: Arqueo, totales: dict) -> dict:
     ambas rutas dupliquen el armado y deriven en contratos inconsistentes.
     """
     monto_inicial = Decimal(caja.monto_inicial or 0)
-    total_esperado = (
-        monto_inicial
-        + totales["ventas_efectivo"]
-        + totales["ingresos_manuales"]
-        - totales["egresos_manuales"]
-    )
-    if total_esperado < 0:
-        total_esperado = Decimal("0")
+    total_esperado = caja_service.calcular_total_esperado(monto_inicial, totales)
 
     return {
         "caja": {

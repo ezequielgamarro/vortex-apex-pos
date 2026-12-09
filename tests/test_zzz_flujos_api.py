@@ -233,6 +233,24 @@ def test_productos_crear_listar_buscar_editar_ajustar_y_borrar(client, admin):
     assert client.get(f"/api/productos/{pid}", headers=admin).status_code == 404
 
 
+def test_productos_patch_con_null_vacia_campos_opcionales(client, admin):
+    p = _crear_producto(client, admin, categoria="Bebidas", marca="Acme")
+    r = client.patch(
+        f"/api/productos/{p['id']}",
+        headers=admin,
+        json={"categoria": None, "marca": None, "nombre": None},
+    )
+    assert r.status_code == 200, r.text
+    j = r.json()
+    assert j["categoria"] is None and j["marca"] is None
+    # En los obligatorios el null se ignora y el resto queda como estaba.
+    assert j["nombre"] == p["nombre"] and Decimal(str(j["precio"])) == 100
+    # Un PATCH parcial no toca lo que no se mandó.
+    r = client.patch(f"/api/productos/{p['id']}", headers=admin, json={"talle": "M"})
+    assert r.status_code == 200 and r.json()["talle"] == "M"
+    assert r.json()["codigo_barras"] == p["codigo_barras"]
+
+
 def test_productos_ajuste_deja_stock_negativo_400_y_codigo_inexistente_404(client, admin):
     p = _crear_producto(client, admin, stock="2")
     r = client.patch(f"/api/productos/{p['id']}/stock", headers=admin, params={"cantidad": "-5"})

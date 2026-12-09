@@ -195,10 +195,20 @@ def crear_producto(db: Session, datos: dict) -> Producto:
 
 
 def editar_producto(db: Session, producto_id: UUID, datos: dict) -> Producto:
-    """Actualiza los campos enviados (los None se ignoran) de un producto."""
+    """Actualiza los campos enviados de un producto.
+
+    `datos` trae solo lo que mandó el cliente. Un None vacía el campo si la
+    columna lo admite (quitar categoría, marca, vencimiento...); en las
+    obligatorias (nombre, precio, stock...) se ignora.
+    """
     try:
         target = _obtener(db, producto_id)
-        datos = {k: v for k, v in datos.items() if v is not None}
+        columnas = Producto.__table__.columns
+        datos = {
+            k: v
+            for k, v in datos.items()
+            if v is not None or (k in columnas and columnas[k].nullable)
+        }
         if not datos:
             raise DatoInvalido("No se enviaron campos para actualizar")
         for campo, valor in datos.items():
@@ -373,10 +383,10 @@ def importar_filas(db: Session, filas: list) -> dict:
                 else:
                     db.add(Producto(codigo_barras=codigo, **datos))
                     creados += 1
-            except ValueError as ve:
-                omitidos += 1
-                errores.append({"fila": num, "error": str(ve)})
-            except Exception as e:  # fila problemática: reportar y continuar
+            except (ValueError, TypeError, AttributeError) as e:
+                # Dato de la fila inválido: se reporta y se sigue. Un error de
+                # la base (SQLAlchemyError) NO es culpa de la fila: corta la
+                # importación entera y se revierte abajo.
                 omitidos += 1
                 errores.append({"fila": num, "error": str(e)})
 
