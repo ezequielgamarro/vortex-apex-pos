@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session
 
 from app.models import Arqueo, ArqueoMovimiento, Venta, now_utc
 from app.schemas.arqueo import ArqueoApertura, ArqueoCierre, IngresoEgresoCreate
-from app.services.errores import Conflicto, NoEncontrado
+from app.services.errores import Conflicto, DatoInvalido, NoEncontrado
 
 
 def caja_abierta_de(db: Session, usuario_id: int | None) -> Arqueo | None:
@@ -183,12 +183,33 @@ def abrir_caja(db: Session, usuario_id: int | None, apertura: ArqueoApertura) ->
         raise
 
 
+def _exigir_efectivo_disponible(db: Session, caja: Arqueo, monto: Decimal) -> None:
+    """Un egreso en efectivo no puede sacar más de lo que hay en la gaveta.
+
+    Si se permitiera, el esperado se recortaría a 0 y el faltante quedaría
+    oculto al cerrar.
+    """
+    totales = _calcular_totales(db, caja)
+    disponible = (
+        Decimal(caja.monto_inicial or 0)
+        + totales["ventas_efectivo"]
+        + totales["ingresos_manuales"]
+        - totales["egresos_manuales"]
+    )
+    if monto > disponible:
+        raise DatoInvalido(
+            f"No hay suficiente efectivo en caja: hay ${disponible:.2f} y el egreso es de ${monto:.2f}."
+        )
+
+
 def registrar_movimiento(
     db: Session, usuario_id: int | None, movimiento: IngresoEgresoCreate
 ) -> ArqueoMovimiento:
     """Registra un ingreso/egreso manual en la caja activa del usuario."""
     try:
         caja = obtener_caja_activa(db, usuario_id)
+        if movimiento.tipo == "egreso" and (movimiento.metodo_pago or "efectivo") == "efectivo":
+            _exigir_efectivo_disponible(db, caja, Decimal(movimiento.monto))
         nuevo = ArqueoMovimiento(
             arqueo_id=caja.id,
             tipo=movimiento.tipo,

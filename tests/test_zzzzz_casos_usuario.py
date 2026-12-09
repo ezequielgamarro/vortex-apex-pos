@@ -649,10 +649,6 @@ def test_caja_abrir_dos_veces_409_y_conserva_la_primera(client, cajero_b):
     assert act["id"] == caja["id"] and D(act["monto_inicial"]) == 300
 
 
-@pytest.mark.xfail(
-    reason="BUG: se puede sacar un egreso mayor al efectivo disponible; el esperado se recorta a 0 y el faltante queda oculto",
-    strict=True,
-)
 def test_caja_egreso_mayor_al_efectivo_disponible_se_rechaza(client, cajero_b):
     _caja_nueva(client, cajero_b, "100")
     r = client.post(
@@ -1281,10 +1277,6 @@ def test_abono_mayor_a_la_deuda_deja_saldo_cero_y_no_negativo(client, admin):
     assert D(r.json()["saldo_deuda"]) == 0
 
 
-@pytest.mark.xfail(
-    reason="BUG: el abono se registra en la PRIMERA caja abierta del sistema (puede ser la de otro cajero), no en la de quien cobra",
-    strict=True,
-)
 def test_abono_no_se_acredita_en_la_caja_de_otro_usuario(client, admin, cajero_b):
     cli = _cliente(client, admin)
     _cerrar_si_abierta(client, admin)
