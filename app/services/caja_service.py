@@ -183,6 +183,13 @@ def abrir_caja(db: Session, usuario_id: int | None, apertura: ArqueoApertura) ->
         raise
 
 
+def _pesos(monto: Decimal) -> str:
+    """$1.234 o $1.234,50: el mismo formato que muestra la pantalla."""
+    decimales = 0 if monto == monto.to_integral_value() else 2
+    texto = f"{monto:,.{decimales}f}".replace(",", "X").replace(".", ",").replace("X", ".")
+    return f"${texto}"
+
+
 def _exigir_efectivo_disponible(db: Session, caja: Arqueo, monto: Decimal) -> None:
     """Un egreso en efectivo no puede sacar más de lo que hay en la gaveta.
 
@@ -198,7 +205,8 @@ def _exigir_efectivo_disponible(db: Session, caja: Arqueo, monto: Decimal) -> No
     )
     if monto > disponible:
         raise DatoInvalido(
-            f"No hay suficiente efectivo en caja: hay ${disponible:.2f} y el egreso es de ${monto:.2f}."
+            f"No hay suficiente efectivo en caja: hay {_pesos(disponible)} "
+            f"y el egreso es de {_pesos(monto)}."
         )
 
 
