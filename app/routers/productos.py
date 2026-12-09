@@ -245,8 +245,14 @@ async def importar_productos(
                 status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
                 detail=f"El archivo supera el máximo de {_MAX_IMPORT_BYTES // (1024 * 1024)} MB.",
             )
-        wb = load_workbook(io.BytesIO(contenido), data_only=True, read_only=True)
-        ws = wb.active
+        try:
+            wb = load_workbook(io.BytesIO(contenido), data_only=True, read_only=True)
+            ws = wb.active
+        except Exception:  # zip roto, xml inválido, otro formato renombrado...
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="No se pudo leer el archivo. Abrilo en Excel, guardalo como .xlsx y probá de nuevo.",
+            )
 
         filas = []
         for fila_xl in ws.iter_rows(values_only=True):
@@ -309,10 +315,12 @@ def crear_producto(
     """Registra un nuevo producto en el catálogo."""
     try:
         return productos_service.crear_producto(db, producto.model_dump())
+    except ErrorDeNegocio:
+        raise
     except Exception as exc:  # pragma: no cover
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=detalle_error_interno("Error al crear el producto (posible duplicado de código de barras)", exc),
+            detail=detalle_error_interno("Error al crear el producto", exc),
         )
 
 

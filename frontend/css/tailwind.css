@@ -314,6 +314,19 @@
   }
   .app-topbar h4 { font-size: 1.15rem; }
 
+  /* Migas de pan en la barra superior: dónde estoy y cómo volver al inicio. */
+  .migas { @apply flex items-center gap-2 min-w-0 text-sm text-pos-text-body/70; }
+  .migas a { @apply rounded-md hover:text-pos-text-head hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pos-primary; }
+  .migas-sep { @apply text-pos-text-body/40; }
+  .migas [aria-current="page"] { @apply font-semibold text-pos-text-head truncate; }
+
+  /* Título grande de cada pantalla (el h1 del contenido). */
+  .titulo-pantalla {
+    @apply font-marca font-bold text-pos-text-head leading-tight;
+    font-size: clamp(1.6rem, 1.2rem + 1.2vw, 2.25rem);
+  }
+  .subtitulo-pantalla { @apply text-sm text-pos-text-body/70 mt-1; }
+
   /* Panel de cifras clave: una banda teñida con el color de marca,
      cada cifra con su ícono en una pastilla y divisores finos. */
   .panel-cifras {
@@ -345,7 +358,7 @@
   .tono-aviso { --tono: var(--pos-warning); }
 
   /* Encabezado: el título empuja los controles hacia la derecha. */
-  header > h4, header > div:has(> h4) { margin-right: auto; }
+  header > h4, header > div:has(> h4), header > .migas, header > div:has(> .migas) { margin-right: auto; }
   header .ml-auto { margin-left: 0; }
 
   /* Tarjeta de producto del POS: sube un punto al pasar y se enmarca en violeta. */

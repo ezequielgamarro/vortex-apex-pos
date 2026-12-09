@@ -80,7 +80,7 @@ app/.venv/Scripts/python.exe -c "import sqlite3; c=sqlite3.connect('.verify/run/
 app/.venv/Scripts/python.exe .claude/skills/verify-pos/scripts/cleanup.py
 ```
 
-Then `close_page` the pages you opened. Run cleanup after **every** run, including failed ones. The background launch command then exits with code 1 (taskkill): expected. Confirm `.verify/evidence/<run>/` still lists your files.
+Then `close_page` the pages you opened. A 500 shows a short code (`(código AB12CD)`); its trace is in `.verify/run/data/pos-backend.log` while the run is alive (copy it to the evidence folder before cleanup if you need it). Run cleanup after **every** run, including failed ones. The background launch command then exits with code 1 (taskkill): expected. Confirm `.verify/evidence/<run>/` still lists your files.
 
 ## Feature map
 

@@ -22,6 +22,7 @@ from app.schemas.reporte import (
     ProductoVendido,
     MetodoPagoDistribucion,
 )
+from app.services.errores import DatoInvalido
 from app.services.fechas import fin_dia_utc, inicio_dia_utc, inicio_mes_utc
 
 # Cuántos periodos devolver según la agrupación solicitada.
@@ -30,6 +31,21 @@ from app.services.fechas import fin_dia_utc, inicio_dia_utc, inicio_mes_utc
 _RANGO_DIAS_DEFAULT = 7
 _RANGO_MESES_DEFAULT = 6
 
+
+# Una venta anulada no es ingreso: no suma en reportes, ranking ni panel.
+# (IS NOT: una fila vieja con estado NULL cuenta como vigente.)
+_NO_ANULADA = Venta.estado.is_distinct_from("anulada")
+# Importe cobrado por ítem: el subtotal guardado o, en ventas anteriores a la
+# migración 0003, el recalculado (ver `VentaItem.importe_cobrado`).
+_IMPORTE_ITEM = func.coalesce(
+    VentaItem.subtotal,
+    VentaItem.cantidad * VentaItem.precio_unitario - VentaItem.descuento,
+)
+
+
+def _validar_rango(desde: date, hasta: date) -> None:
+    if desde > hasta:
+        raise DatoInvalido("La fecha «desde» es posterior a la fecha «hasta».")
 
 def _desde_dt(desde: date) -> datetime:
     """Límite inferior (inicio del día local, en UTC naive) de un rango."""
@@ -65,9 +81,11 @@ def _rango_meses(n: int) -> List[str]:
 
 def resumen_ventas(db: Session, fecha_desde: date, fecha_hasta: date) -> dict:
     """Devuelve total, cantidad de ventas y desglose por método de pago del periodo."""
+    _validar_rango(fecha_desde, fecha_hasta)
     ventas = (
         db.query(Venta)
         .filter(Venta.fecha >= _desde_dt(fecha_desde))
+        .filter(_NO_ANULADA)
         .filter(Venta.fecha <= _hasta_dt(fecha_hasta))
         .all()
     )
@@ -97,12 +115,14 @@ def productos_mas_vendidos(
     rango) se resuelve en SQL vía una subconsulta contra `venta_items`, evitando
     traer filas innecesarias a Python.
     """
+    _validar_rango(fecha_desde, fecha_hasta)
     limite = max(1, min(limite, 50))
 
     # Subconsulta: ids de ventas dentro del periodo.
     ventas_subq = (
         db.query(Venta.id)
         .filter(Venta.fecha >= _desde_dt(fecha_desde))
+        .filter(_NO_ANULADA)
         .filter(Venta.fecha <= _hasta_dt(fecha_hasta))
         .subquery()
     )
@@ -111,9 +131,7 @@ def productos_mas_vendidos(
         db.query(
             VentaItem.producto_id,
             func.sum(VentaItem.cantidad).label("cantidad_total"),
-            func.sum(
-                VentaItem.cantidad * VentaItem.precio_unitario - VentaItem.descuento
-            ).label("importe_total"),
+            func.sum(_IMPORTE_ITEM).label("importe_total"),
         )
         .filter(VentaItem.venta_id.in_(db.query(ventas_subq.c.id)))
         .group_by(VentaItem.producto_id)
@@ -194,6 +212,7 @@ def dashboard(db: Session, agrupacion: str, rango: int) -> DashboardOut:
             func.count(Venta.id).label("cantidad"),
         )
         .filter(Venta.fecha >= desde)
+        .filter(_NO_ANULADA)
         .group_by(clave_expr)
         .all()
     )
@@ -212,14 +231,14 @@ def dashboard(db: Session, agrupacion: str, rango: int) -> DashboardOut:
     cantidad_ventas = sum((pt.cantidad for pt in serie_ventas), 0)
 
     # 4) (b) Top 5 productos por cantidad (en SQL, sin N+1 de ventas).
-    ventas_subq = db.query(Venta.id).filter(Venta.fecha >= desde).subquery()
+    ventas_subq = (
+        db.query(Venta.id).filter(Venta.fecha >= desde).filter(_NO_ANULADA).subquery()
+    )
     top_rows = (
         db.query(
             VentaItem.producto_id,
             func.sum(VentaItem.cantidad).label("cantidad_total"),
-            func.sum(
-                VentaItem.cantidad * VentaItem.precio_unitario - VentaItem.descuento
-            ).label("importe_total"),
+            func.sum(_IMPORTE_ITEM).label("importe_total"),
         )
         .filter(VentaItem.venta_id.in_(db.query(ventas_subq.c.id)))
         .group_by(VentaItem.producto_id)
@@ -255,6 +274,7 @@ def dashboard(db: Session, agrupacion: str, rango: int) -> DashboardOut:
             func.count(Venta.id).label("cantidad"),
         )
         .filter(Venta.fecha >= desde)
+        .filter(_NO_ANULADA)
         .group_by(Venta.metodo_pago)
         .all()
     )
@@ -276,6 +296,7 @@ def dashboard(db: Session, agrupacion: str, rango: int) -> DashboardOut:
     ventas_hoy = (
         db.query(Venta)
         .filter(Venta.fecha >= _desde_dt(hoy))
+        .filter(_NO_ANULADA)
         .filter(Venta.fecha <= _hasta_dt(hoy))
         .all()
     )

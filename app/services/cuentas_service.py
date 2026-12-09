@@ -11,6 +11,7 @@ from typing import List, Optional
 from sqlalchemy.orm import Session
 
 from app.models import Arqueo, ArqueoMovimiento, Cliente, MovimientoCuenta, now_utc
+from app.services.caja_service import caja_abierta_de
 from app.services.errores import DatoInvalido, NoEncontrado
 
 
@@ -58,17 +59,18 @@ def crear_cliente(db: Session, nombre: str, telefono: Optional[str]) -> Cliente:
 
 
 def registrar_abono(
-    db: Session, cliente_id: int, monto, concepto: Optional[str]
+    db: Session, cliente_id: int, monto, concepto: Optional[str], usuario_id: int
 ) -> Cliente:
     """Registra un abono sobre la cuenta corriente de un cliente (atómico).
 
     1. Exige una caja abierta (el efectivo entra físicamente al turno).
-    2. Reduce `saldo_deuda` del cliente (nunca queda negativo).
+    2. Reduce `saldo_deuda` del cliente. Si paga de más, el saldo queda
+       negativo: es saldo a favor y se descuenta de la próxima venta fiada.
     3. Registra un MovimientoCuenta tipo 'abono'.
     4. Registra un ArqueoMovimiento 'ingreso' en la caja activa.
     """
     try:
-        caja = _obtener_caja_activa_o_400(db)
+        caja = _obtener_caja_activa_o_400(db, usuario_id)
         cliente = db.query(Cliente).filter(Cliente.id == cliente_id).first()
         if cliente is None:
             raise NoEncontrado("Cliente no encontrado")
@@ -78,8 +80,8 @@ def registrar_abono(
             raise DatoInvalido("El monto del abono debe ser mayor a cero.")
 
         deuda_actual = Decimal(cliente.saldo_deuda or 0)
-        # Permite "adelantos" (sobrante) marcando saldo 0 y sin negativos.
-        cliente.saldo_deuda = max(deuda_actual - monto, Decimal("0"))
+        # El sobrante no se pierde: queda como saldo a favor (negativo).
+        cliente.saldo_deuda = deuda_actual - monto
 
         concepto = (concepto or "").strip() or "Abono a cuenta corriente"
         db.add(
@@ -120,9 +122,13 @@ def listar_movimientos(
     return query.order_by(MovimientoCuenta.fecha.desc()).limit(limite).all()
 
 
-def _obtener_caja_activa_o_400(db: Session) -> Arqueo:
-    """Devuelve la caja abierta; si no existe lanza DatoInvalido (400)."""
-    caja = db.query(Arqueo).filter(Arqueo.estado == "abierto").first()
+def _obtener_caja_activa_o_400(db: Session, usuario_id: int) -> Arqueo:
+    """Caja abierta de QUIEN COBRA; si no tiene, DatoInvalido (400).
+
+    Cada usuario tiene su caja: el abono no puede caer en el arqueo de otro
+    cajero (a uno le sobraría y al otro le faltaría al cerrar).
+    """
+    caja = caja_abierta_de(db, usuario_id)
     if caja is None:
         raise DatoInvalido(
             "No hay una caja abierta. Es obligatorio abrir la caja para "

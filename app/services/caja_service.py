@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session
 
 from app.models import Arqueo, ArqueoMovimiento, Venta, now_utc
 from app.schemas.arqueo import ArqueoApertura, ArqueoCierre, IngresoEgresoCreate
-from app.services.errores import Conflicto, NoEncontrado
+from app.services.errores import Conflicto, DatoInvalido, NoEncontrado
 
 
 def caja_abierta_de(db: Session, usuario_id: int | None) -> Arqueo | None:
@@ -183,12 +183,41 @@ def abrir_caja(db: Session, usuario_id: int | None, apertura: ArqueoApertura) ->
         raise
 
 
+def _pesos(monto: Decimal) -> str:
+    """$1.234 o $1.234,50: el mismo formato que muestra la pantalla."""
+    decimales = 0 if monto == monto.to_integral_value() else 2
+    texto = f"{monto:,.{decimales}f}".replace(",", "X").replace(".", ",").replace("X", ".")
+    return f"${texto}"
+
+
+def _exigir_efectivo_disponible(db: Session, caja: Arqueo, monto: Decimal) -> None:
+    """Un egreso en efectivo no puede sacar más de lo que hay en la gaveta.
+
+    Si se permitiera, el esperado se recortaría a 0 y el faltante quedaría
+    oculto al cerrar.
+    """
+    totales = _calcular_totales(db, caja)
+    disponible = (
+        Decimal(caja.monto_inicial or 0)
+        + totales["ventas_efectivo"]
+        + totales["ingresos_manuales"]
+        - totales["egresos_manuales"]
+    )
+    if monto > disponible:
+        raise DatoInvalido(
+            f"No hay suficiente efectivo en caja: hay {_pesos(disponible)} "
+            f"y el egreso es de {_pesos(monto)}."
+        )
+
+
 def registrar_movimiento(
     db: Session, usuario_id: int | None, movimiento: IngresoEgresoCreate
 ) -> ArqueoMovimiento:
     """Registra un ingreso/egreso manual en la caja activa del usuario."""
     try:
         caja = obtener_caja_activa(db, usuario_id)
+        if movimiento.tipo == "egreso" and (movimiento.metodo_pago or "efectivo") == "efectivo":
+            _exigir_efectivo_disponible(db, caja, Decimal(movimiento.monto))
         nuevo = ArqueoMovimiento(
             arqueo_id=caja.id,
             tipo=movimiento.tipo,

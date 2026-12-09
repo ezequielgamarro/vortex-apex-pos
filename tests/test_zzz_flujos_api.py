@@ -580,16 +580,16 @@ def test_cuenta_corriente_alta_fiado_abono_y_saldo(client, admin):
     assert r.status_code == 201, r.text
     assert Decimal(str(r.json()["saldo_deuda"])) == 120
 
-    # Abono mayor a la deuda: el saldo queda en 0 (nunca negativo).
+    # Abono mayor a la deuda: el sobrante queda a favor (saldo negativo).
     r = client.post(f"/api/clientes/{cli['id']}/abonos", headers=admin, json={"monto": "500"})
     assert r.status_code == 201
-    assert Decimal(str(r.json()["saldo_deuda"])) == 0
+    assert Decimal(str(r.json()["saldo_deuda"])) == -380
 
     movs = client.get("/api/movimientos", headers=admin, params={"cliente_id": cli["id"]})
     assert movs.status_code == 200
     assert sorted(m["tipo"] for m in movs.json()) == ["abono", "abono", "cargo"]
 
-    # Con saldo 0 el cliente ya no figura entre los deudores.
+    # Con saldo a favor el cliente ya no figura entre los deudores.
     deudores = client.get("/api/clientes", headers=admin, params={"solo_deudores": "true"})
     assert cli["id"] not in [c["id"] for c in deudores.json()]
 

@@ -139,7 +139,7 @@ def registrar_abono(
     """
     try:
         return cuentas_service.registrar_abono(
-            db, cliente_id, abono.monto, abono.concepto
+            db, cliente_id, abono.monto, abono.concepto, usuario.id
         )
     except (HTTPException, ErrorDeNegocio):
         raise

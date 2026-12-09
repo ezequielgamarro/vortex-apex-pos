@@ -32,6 +32,13 @@ async function estadoCaja() {
   if (aviso) aviso.classList.toggle('hidden', cajaAbierta);
 }
 
+/** Saldo negativo = saldo a favor del cliente (pagó de más). */
+function textoSaldo(saldo) {
+  if (saldo > 0) return `Debe ${money(saldo)}`;
+  if (saldo < 0) return `A favor ${money(-saldo)}`;
+  return 'Sin deuda';
+}
+
 function actualizarKpis() {
   $('kpi-clientes').textContent = String(clientes.length);
   const deudores = clientes.filter((c) => Number(c.saldo_deuda || 0) > 0);
@@ -49,7 +56,7 @@ function renderTabla() {
   }
   clientes.forEach((c) => {
     const saldo = Number(c.saldo_deuda || 0);
-    const badgeSaldo = saldo > 0 ? 'badge-danger' : 'badge-neutral';
+    const badgeSaldo = saldo > 0 ? 'badge-danger' : saldo < 0 ? 'badge-success' : 'badge-neutral';
     const tr = document.createElement('tr');
     // Guardamos el nombre (y teléfono) como data-* para el filtro client-side:
     // el texto mostrado puede tener formato, pero el filtro usa el valor crudo.
@@ -59,12 +66,12 @@ function renderTabla() {
       <td class="font-medium text-pos-text-head">${esc(c.nombre)}</td>
       <td>${esc(c.telefono || '—')}</td>
       <td class="text-right">
-        <span class="badge ${badgeSaldo}">${money(saldo)}</span>
+        <span class="badge ${badgeSaldo}">${textoSaldo(saldo)}</span>
       </td>
       <td>
         <div class="flex justify-end gap-2">
           <button data-detalle="${c.id}" class="btn-secondary !px-3 !py-1.5 text-xs">Detalle</button>
-          <button data-abono="${c.id}" class="btn-primary !px-3 !py-1.5 text-xs" ${saldo <= 0 ? 'disabled title="Sin deuda pendiente"' : ''}>Abonar</button>
+          <button data-abono="${c.id}" class="btn-primary !px-3 !py-1.5 text-xs" ${saldo <= 0 ? 'title="Sin deuda: el abono queda como saldo a favor"' : ''}>Abonar</button>
         </div>
       </td>`;
     tbody.appendChild(tr);
@@ -159,7 +166,10 @@ async function verDetalle(id) {
     clienteSeleccionado = c;
     $('detalle-nombre').textContent = c.nombre;
     $('detalle-telefono').textContent = c.telefono ? `Tel: ${c.telefono}` : '';
-    $('detalle-saldo').textContent = `Saldo deudor: ${money(c.saldo_deuda)}`;
+    const saldo = Number(c.saldo_deuda || 0);
+    $('detalle-saldo').textContent = textoSaldo(saldo);
+    $('detalle-saldo').classList.toggle('text-pos-danger', saldo > 0);
+    $('detalle-saldo').classList.toggle('text-pos-primary', saldo <= 0);
 
     const cont = $('detalle-movimientos');
     const movs = (Array.isArray(c.movimientos) ? c.movimientos : []).slice();
@@ -195,8 +205,12 @@ function abrirAbono(id) {
   if (!c) return;
   clienteSeleccionado = c;
   $('abono-titulo').textContent = `Abono de ${c.nombre}`;
-  $('abono-subtitulo').textContent = `Deuda actual: ${money(c.saldo_deuda)}`;
-  $('abono-monto').value = num(c.saldo_deuda); // pre-carga el total adeudado
+  const saldo = Number(c.saldo_deuda || 0);
+  $('abono-subtitulo').textContent =
+    saldo > 0
+      ? `Deuda actual: ${money(saldo)}. Si paga de más, el resto queda a favor.`
+      : `${textoSaldo(saldo)}. El abono queda como saldo a favor.`;
+  $('abono-monto').value = saldo > 0 ? num(saldo) : ''; // pre-carga el total adeudado
   $('abono-concepto').value = '';
   $('modal-abono').classList.remove('hidden');
   $('modal-abono').classList.add('flex');

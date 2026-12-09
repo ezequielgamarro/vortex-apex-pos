@@ -47,6 +47,12 @@ def _error_500(mensaje: str, exc: Exception) -> HTTPException:
     )
 
 
+def _cabecera(venta) -> dict:
+    """Todos los campos de VentaOut: estado, anulación, paga con y vuelto
+    incluidos (sin ellos una venta anulada se veía «activa» en el detalle)."""
+    return VentaOut.model_validate(venta).model_dump()
+
+
 def _es_admin(usuario: UsuarioActual) -> bool:
     return usuario.rol == "admin"
 
@@ -165,23 +171,11 @@ def _serializar_historial(venta: Venta) -> VentaHistorialOut:
             cantidad=Decimal(it.cantidad),
             precio_unitario=Decimal(it.precio_unitario),
             descuento=Decimal(it.descuento or 0),
-            subtotal=(
-                Decimal(it.cantidad) * Decimal(it.precio_unitario)
-                - Decimal(it.descuento or 0)
-            ),
+            subtotal=Decimal(it.importe_cobrado),
         )
         for it in venta.items
     ]
-    return VentaHistorialOut(
-        id=venta.id,
-        folio=venta.folio,
-        fecha=venta.fecha,
-        total=Decimal(venta.total),
-        metodo_pago=venta.metodo_pago,
-        cliente=venta.cliente,
-        creado_en=venta.creado_en,
-        items=items,
-    )
+    return VentaHistorialOut(**_cabecera(venta), items=items)
 
 
 @router.get(
@@ -241,19 +235,11 @@ def obtener_detalle_venta(
                 cantidad=Decimal(it.cantidad),
                 precio_unitario=Decimal(it.precio_unitario),
                 descuento=Decimal(it.descuento),
+                subtotal=Decimal(it.importe_cobrado),
             )
             for it in venta.items
         ]
-        return VentaDetalleOut(
-            id=venta.id,
-            folio=venta.folio,
-            fecha=venta.fecha,
-            total=Decimal(venta.total),
-            metodo_pago=venta.metodo_pago,
-            cliente=venta.cliente,
-            creado_en=venta.creado_en,
-            items=items,
-        )
+        return VentaDetalleOut(**_cabecera(venta), items=items)
     except (HTTPException, ErrorDeNegocio):
         raise
     except Exception as exc:  # pragma: no cover

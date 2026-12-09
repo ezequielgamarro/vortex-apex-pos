@@ -181,9 +181,21 @@ class VentaItem(Base):
     # ilimitados (stock 0): al anular no se les devuelve stock. NULL en ventas
     # anteriores a la 1.5.0 (ver `ventas_service.anular_venta`).
     descuenta_stock = Column(Boolean, nullable=True)
+    # Importe exacto cobrado por el ítem (bruto − descuento). En ventas por
+    # importe de productos por peso, `cantidad × precio_unitario` no lo
+    # reconstruye por el redondeo de la cantidad. NULL en ventas anteriores a
+    # la migración 0003: ver `importe_cobrado`.
+    subtotal = Column(Numeric(12, 2), nullable=True)
 
     venta = relationship("Venta", back_populates="items")
     producto = relationship("Producto", back_populates="venta_items")
+
+    @property
+    def importe_cobrado(self):
+        """Subtotal guardado o, en filas viejas, el recalculado."""
+        if self.subtotal is not None:
+            return self.subtotal
+        return self.cantidad * self.precio_unitario - (self.descuento or 0)
 
     def __repr__(self) -> str:
         return f"<VentaItem venta={self.venta_id} prod={self.producto_id}>"
@@ -340,7 +352,8 @@ class Cliente(Base):
     id = Column(Integer, primary_key=True, index=True)
     nombre = Column(String(200), nullable=False)
     telefono = Column(String(60), nullable=True)
-    # Saldo actual de deuda del cliente (mayor = debe más).
+    # Saldo actual de deuda del cliente (mayor = debe más). Negativo = saldo a
+    # favor: pagó de más y se descuenta de la próxima venta fiada.
     saldo_deuda = Column(Numeric(12, 2), nullable=False, default=0)
     activo = Column(Boolean, nullable=False, default=True)
     creado_en = Column(DateTime, nullable=False, default=now_utc)

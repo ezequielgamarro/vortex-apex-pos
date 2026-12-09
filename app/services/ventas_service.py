@@ -35,6 +35,7 @@ from app.schemas.venta import VentaCreate
 from app.services.caja_service import caja_abierta_de
 from app.services.errores import Conflicto, DatoInvalido, NoEncontrado
 from app.services.fechas import fin_dia_utc, inicio_dia_utc
+from app.services.texto import ESCAPE_LIKE, escapar_like
 
 # Precisión de la cantidad física que se descuenta de stock en ventas por peso
 # (p. ej. 3 decimales de kg). Definida por convención del modelo Numeric(12,3).
@@ -105,6 +106,31 @@ def resolver_item(item, producto: Producto) -> dict:
     return {"cantidad": cantidad, "bruto": cantidad * precio_unitario}
 
 
+def agrupar_items(items: list) -> list:
+    """Junta en una sola línea los ítems repetidos del mismo producto.
+
+    El cajero puede escanear dos veces el mismo artículo: se suman cantidades
+    (o importes) y descuentos en vez de rechazar la venta. Una línea por
+    cantidad y otra por importe del mismo producto quedan separadas, porque
+    se resuelven distinto; el stock se controla sobre la suma de ambas.
+    """
+    grupos: dict = {}
+    for item in items:
+        campo = "importe" if item.importe is not None else "cantidad"
+        clave = (item.producto_id, campo)
+        previo = grupos.get(clave)
+        if previo is None:
+            grupos[clave] = item
+            continue
+        grupos[clave] = previo.model_copy(
+            update={
+                campo: getattr(previo, campo) + getattr(item, campo),
+                "descuento": (previo.descuento or 0) + (item.descuento or 0),
+            }
+        )
+    return list(grupos.values())
+
+
 def registrar_venta(db: Session, usuario_id: int | None, venta: VentaCreate) -> Venta:
     """Crea una venta, valida y descuenta el stock de cada producto vendido.
 
@@ -132,15 +158,17 @@ def registrar_venta(db: Session, usuario_id: int | None, venta: VentaCreate) -> 
             )
             if cliente_fk is None:
                 raise NoEncontrado("Cliente no encontrado para la cuenta corriente.")
+            if cliente_fk.activo is False:
+                raise DatoInvalido(f"El cliente '{cliente_fk.nombre}' está dado de baja: no se le puede fiar.")
             cliente_destino = cliente_fk.nombre
 
-            # 1a) Validar y resolver TODOS los ítems antes de tocar la BD.
-        cantidades_db: dict[UUID, Decimal] = {}  # cantidad física a descontar
-        brutos_db: dict[UUID, Decimal] = {}  # importe bruto del ítem
+        # 1a) Validar y resolver TODOS los ítems antes de tocar la BD.
+        lineas: list[dict] = []  # ítem + cantidad física + subtotal cobrado
+        requerido: dict[UUID, Decimal] = {}  # stock acumulado por producto
         total_venta = Decimal("0")
         servicios_ilimitados: set[UUID] = set()  # productos sin control de stock
 
-        for item in venta.items:
+        for item in agrupar_items(venta.items):
             producto = (
                 db.query(Producto).filter(Producto.id == item.producto_id).first()
             )
@@ -162,11 +190,14 @@ def registrar_venta(db: Session, usuario_id: int | None, venta: VentaCreate) -> 
             ) in Producto.TIPOS_UNIDAD_SERVICIO and Decimal(producto.stock or 0) <= 0
 
             # Venta por importe/cantidad no puede exceder el stock disponible
-            # (salvo servicios ilimitados, que no llevan inventario).
-            if not es_servicio_ilimitado and producto.stock < cantidad:
+            # (salvo servicios ilimitados, que no llevan inventario). Se suma lo
+            # pedido en todas las líneas del mismo producto.
+            pedido = requerido.get(item.producto_id, Decimal("0")) + cantidad
+            requerido[item.producto_id] = pedido
+            if not es_servicio_ilimitado and producto.stock < pedido:
                 raise DatoInvalido(
                     f"Stock insuficiente para '{producto.nombre}' "
-                    f"(disponible: {producto.stock}, requerido: {cantidad})."
+                    f"(disponible: {producto.stock}, requerido: {pedido})."
                 )
             if es_servicio_ilimitado:
                 servicios_ilimitados.add(item.producto_id)
@@ -176,8 +207,14 @@ def registrar_venta(db: Session, usuario_id: int | None, venta: VentaCreate) -> 
             if subtotal < 0:
                 raise DatoInvalido(f"Descuento inválido para el producto '{producto.nombre}'.")
 
-            cantidades_db[item.producto_id] = cantidad
-            brutos_db[item.producto_id] = bruto
+            lineas.append(
+                {
+                    "item": item,
+                    "cantidad": cantidad,
+                    "precio": Decimal(producto.precio),
+                    "subtotal": subtotal,
+                }
+            )
             total_venta += subtotal
 
         # 1c) VALIDACIÓN FINANCIERA (defensa en profundidad, no confiar solo en
@@ -191,6 +228,11 @@ def registrar_venta(db: Session, usuario_id: int | None, venta: VentaCreate) -> 
             monto_abonado = Decimal(venta.paga_con)
             if monto_abonado <= 0 or monto_abonado < total_venta:
                 raise DatoInvalido("El monto ingresado no puede ser menor al total a pagar.")
+            # El vuelto lo calcula el backend: el que manda el cliente se ignora
+            # (uno incoherente quedaba guardado e impreso en el ticket).
+            vuelto = monto_abonado - total_venta
+        else:
+            vuelto = venta.vuelto
 
         # 2) Folio único (timestamp + sufijo aleatorio)
         folio = f"V-{datetime.now().strftime('%Y%m%d%H%M%S')}-{_uuid4_short()}"
@@ -203,22 +245,25 @@ def registrar_venta(db: Session, usuario_id: int | None, venta: VentaCreate) -> 
             metodo_pago=venta.metodo_pago,
             cliente=cliente_destino,
             paga_con=venta.paga_con,
-            vuelto=venta.vuelto,
+            vuelto=vuelto,
         )
         db.add(venta_nueva)
         db.flush()
 
         # 4) Ítems + descuento de stock dentro de la misma transacción.
-        for item in venta.items:
+        for linea in lineas:
+            item = linea["item"]
             db.add(
                 VentaItem(
                     venta_id=venta_nueva.id,
                     producto_id=item.producto_id,
-                    cantidad=cantidades_db[item.producto_id],
-                    precio_unitario=brutos_db[item.producto_id]
-                    / cantidades_db[item.producto_id],
+                    cantidad=linea["cantidad"],
+                    # Precio de lista: en ventas por importe, bruto/cantidad
+                    # daba 3,0003. Lo cobrado exacto queda en `subtotal`.
+                    precio_unitario=linea["precio"],
                     descuento=Decimal(item.descuento or 0),
                     descuenta_stock=item.producto_id not in servicios_ilimitados,
+                    subtotal=linea["subtotal"],
                 )
             )
             # Los servicios ilimitados NO descuentan inventario.
@@ -227,7 +272,7 @@ def registrar_venta(db: Session, usuario_id: int | None, venta: VentaCreate) -> 
             producto = (
                 db.query(Producto).filter(Producto.id == item.producto_id).first()
             )
-            producto.stock = Decimal(producto.stock) - cantidades_db[item.producto_id]
+            producto.stock = Decimal(producto.stock) - linea["cantidad"]
             producto.actualizado_en = now_utc()
 
         # 4b) Cuenta corriente: el total pasa a ser DEUDA del cliente (fiado).
@@ -273,7 +318,10 @@ def listar_ventas(
     if fecha_hasta:
         query = query.filter(Venta.fecha <= fin_dia_utc(fecha_hasta))
     if cliente:
-        query = query.filter(Venta.cliente.ilike(f"%{cliente}%"))
+        # % y _ del texto buscado son letras, no comodines.
+        query = query.filter(
+            Venta.cliente.ilike(f"%{escapar_like(cliente)}%", escape=ESCAPE_LIKE)
+        )
     return query.order_by(Venta.fecha.desc()).all()
 
 
@@ -389,8 +437,8 @@ def anular_venta(db: Session, venta: Venta, anulada_por: str, motivo) -> dict:
                     cliente.saldo_deuda = Decimal(cliente.saldo_deuda or 0) - Decimal(
                         mov.monto
                     )
-                    if cliente.saldo_deuda < 0:
-                        cliente.saldo_deuda = Decimal("0")
+                    # Si ya la había pagado, el cargo anulado queda como
+                    # saldo a favor (negativo) en vez de perderse.
                     saldo_cc_ajustado = cliente.saldo_deuda
                     # Movimiento compensatorio (auditoría; no se borra el cargo).
                     db.add(

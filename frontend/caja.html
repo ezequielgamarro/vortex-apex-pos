@@ -33,7 +33,7 @@
       <button id="menu-toggle" class="icon-btn -ml-2 lg:hidden" type="button" aria-label="Abrir menú">
         <svg class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16"/></svg>
       </button>
-      <h4 class="font-marca text-base font-semibold text-pos-text-head">Control de Caja</h4>
+      <nav class="migas" aria-label="Ruta de navegación"><a href="pos.html">Inicio</a><span class="migas-sep" aria-hidden="true">/</span><span aria-current="page">Caja</span></nav>
       <div class="ml-auto flex items-center gap-3">
         <!-- Indicador de caja abierta/cerrada -->
         <span class="hidden sm:flex items-center gap-2 text-sm text-pos-text-body/70">
@@ -50,6 +50,12 @@
 
     <!-- Contenido -->
     <main class="p-4 sm:p-6 space-y-6">
+
+      <!-- Encabezado de la pantalla -->
+      <div>
+        <h1 class="titulo-pantalla">Control de caja</h1>
+        <p class="subtitulo-pantalla">Abrí el turno, registrá ingresos y egresos y cerrá con el arqueo.</p>
+      </div>
 
       <!-- Acciones de caja -->
       <div class="flex flex-wrap items-center gap-3">

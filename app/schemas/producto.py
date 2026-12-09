@@ -5,7 +5,7 @@ from datetime import datetime
 from decimal import Decimal
 from uuid import UUID
 
-from pydantic import BaseModel, Field, ConfigDict
+from pydantic import BaseModel, Field, ConfigDict, field_validator
 
 from app.models import Producto
 
@@ -73,11 +73,38 @@ class ProductoBase(BaseModel):
     activo: bool = Field(True, description="Si el producto está activo para la venta")
 
 
-class ProductoCreate(ProductoBase):
+class _NormalizaEntrada(BaseModel):
+    """Limpia lo que escribe el usuario al crear o editar.
+
+    - Nombre: sin espacios sobrantes y nunca vacío (no hay productos invisibles).
+    - Código de barras: en blanco = sin código (NULL). Guardado como "" chocaba
+      con el UNIQUE en el segundo producto sin código.
+    No se aplica a ProductoOut, para no romper la lectura de datos viejos.
+    """
+
+    @field_validator("nombre", check_fields=False)
+    @classmethod
+    def _nombre_no_vacio(cls, v):
+        if v is None:
+            return v
+        v = v.strip()
+        if not v:
+            raise ValueError("El nombre no puede estar vacío.")
+        return v
+
+    @field_validator("codigo_barras", check_fields=False)
+    @classmethod
+    def _codigo_en_blanco_es_nulo(cls, v):
+        if v is None:
+            return v
+        return v.strip() or None
+
+
+class ProductoCreate(_NormalizaEntrada, ProductoBase):
     """Esquema para crear un nuevo producto."""
 
 
-class ProductoUpdate(BaseModel):
+class ProductoUpdate(_NormalizaEntrada):
     """Esquema para actualizar un producto (todos los campos opcionales)."""
 
     nombre: Optional[str] = Field(None, min_length=1, max_length=200)
