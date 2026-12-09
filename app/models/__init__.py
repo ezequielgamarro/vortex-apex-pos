@@ -177,6 +177,10 @@ class VentaItem(Base):
     cantidad = Column(Numeric(12, 3), nullable=False, default=1)
     precio_unitario = Column(Numeric(12, 2), nullable=False, default=0)
     descuento = Column(Numeric(12, 2), nullable=False, default=0)
+    # Si la venta descontó inventario de este ítem. False en servicios
+    # ilimitados (stock 0): al anular no se les devuelve stock. NULL en ventas
+    # anteriores a la 1.5.0 (ver `ventas_service.anular_venta`).
+    descuenta_stock = Column(Boolean, nullable=True)
 
     venta = relationship("Venta", back_populates="items")
     producto = relationship("Producto", back_populates="venta_items")
