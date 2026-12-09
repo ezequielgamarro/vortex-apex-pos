@@ -46,7 +46,7 @@ Cleanup (optional): click "Eliminar" on the row, then `click` `#btn-confirmar-el
 
 - Creating/editing/deleting products and categories requires the admin role (`requiere_rol("admin")`); a cashier session gets no buttons, and a direct API call gets 403 (which `api.js` turns into a logout + redirect to `login.html`).
 - `#prod-precio` must be > 0 (client toast "El precio de venta debe ser mayor a cero." and backend `gt=0`). `#prod-stock` is `required`.
-- `codigo_barras` is UNIQUE; a duplicate shows a warning in `#prod-codigo-aviso` and the backend returns 500 with the generic "Error al crear el producto (posible duplicado de código de barras)". Use a unique code per run.
+- `codigo_barras` is UNIQUE; a duplicate shows a warning in `#prod-codigo-aviso` and, since 2026-12-08 (`bugfix/casos-de-usuario`), the backend returns 409 "Ya existe un producto con el código de barras «X»." (toast "Error al guardar: ..."). A blank code is stored as NULL, so several products without code coexist. Use a unique code per run.
 - `PATCH` ignores fields sent as `null` (`app/routers/productos.py` `editar_producto` filters `v is not None`), so clearing an optional field (e.g. empty description/category) does not persist.
 - A cashier's `GET /api/productos` returns `costo` and `porcentaje_ganancia` as null.
 - `#res-valor-card` and the +/- stock buttons are admin only.
@@ -61,3 +61,4 @@ Evidence `.verify/evidence/20261208-inventario/`. Driven exactly as above: categ
 
 - Negative proven: price `0` → toast "El precio de venta debe ser mayor a cero.", modal stays open, no request sent.
 - Observed: setting `#prod-precio` by hand leaves `porcentaje_ganancia = 0` in the DB (cost 500, price 1200), and the edit modal then shows "Margen % 0,00". Not a test failure; possible data-quality issue for reports. Typo in the edit hint: "Puedés".
+- The topbar shows breadcrumbs (`nav[aria-label="Ruta de navegación"]`: "Inicio" / "Inventario"); the page `h1` is "Productos".
