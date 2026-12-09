@@ -435,6 +435,61 @@ def test_venta_baja_stock_y_anular_lo_devuelve(client, admin):
     assert nada.status_code == 404
 
 
+def _vender_y_anular(client, admin, producto_id, cantidad) -> dict:
+    r = _vender(client, admin, [{"producto_id": producto_id, "cantidad": cantidad}])
+    assert r.status_code == 201, r.text
+    ok = client.post(
+        f"/api/ventas/{r.json()['id']}/anular",
+        headers=admin,
+        json={"motivo": "prueba", "password": ADMIN_PASS},
+    )
+    assert ok.status_code == 200, ok.text
+    return ok.json()
+
+
+def test_anular_servicio_ilimitado_no_le_pone_tope(client, admin):
+    """Un servicio con stock 0 es ilimitado: ni la venta ni la anulación lo tocan."""
+    s = _crear_producto(client, admin, stock="0", tipo_unidad="servicio")
+    _asegurar_caja(client, admin)
+    a = _vender_y_anular(client, admin, s["id"], 4)
+    assert Decimal(str(a["stock_devuelto"])) == 0
+    assert _stock(client, admin, s["id"]) == 0
+
+
+def test_anular_servicio_con_tope_devuelve_stock(client, admin):
+    """Con stock > 0 el servicio funciona como tope: se descuenta y se devuelve."""
+    s = _crear_producto(client, admin, stock="5", tipo_unidad="servicio")
+    _asegurar_caja(client, admin)
+    a = _vender_y_anular(client, admin, s["id"], 2)
+    assert Decimal(str(a["stock_devuelto"])) == 2
+    assert _stock(client, admin, s["id"]) == 5
+
+
+def test_anular_venta_vieja_sin_flag_usa_la_regla_del_tipo(client, admin):
+    """Ventas anteriores a la 1.5.0 tienen descuenta_stock NULL."""
+    from app.models import VentaItem  # noqa: PLC0415
+
+    s = _crear_producto(client, admin, stock="0", tipo_unidad="servicio")
+    _asegurar_caja(client, admin)
+    r = _vender(client, admin, [{"producto_id": s["id"], "cantidad": 3}])
+    assert r.status_code == 201, r.text
+    db = SessionLocal()
+    try:
+        item = db.query(VentaItem).filter(VentaItem.producto_id == uuid.UUID(s["id"])).one()
+        assert item.descuenta_stock is False
+        item.descuenta_stock = None
+        db.commit()
+    finally:
+        db.close()
+    ok = client.post(
+        f"/api/ventas/{r.json()['id']}/anular",
+        headers=admin,
+        json={"motivo": "prueba", "password": ADMIN_PASS},
+    )
+    assert ok.status_code == 200, ok.text
+    assert _stock(client, admin, s["id"]) == 0
+
+
 def test_producto_vendido_no_se_puede_borrar_409(client, admin):
     """Un producto con ventas se desactiva, no se borra (antes daba 500)."""
     p = _crear_producto(client, admin, precio="50", stock="5")

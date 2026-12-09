@@ -218,6 +218,7 @@ def registrar_venta(db: Session, usuario_id: int | None, venta: VentaCreate) -> 
                     precio_unitario=brutos_db[item.producto_id]
                     / cantidades_db[item.producto_id],
                     descuento=Decimal(item.descuento or 0),
+                    descuenta_stock=item.producto_id not in servicios_ilimitados,
                 )
             )
             # Los servicios ilimitados NO descuentan inventario.
@@ -318,6 +319,19 @@ def hash_password_de(db: Session, usuario_id: int | None) -> str | None:
     return usuario.password_hash if usuario else None
 
 
+def _descuenta_stock(item: VentaItem, producto: Producto) -> bool:
+    """Si la venta descontó inventario de este ítem (y la anulación lo devuelve).
+
+    Desde la 1.5.0 lo guarda la venta. En ventas anteriores (NULL) se aplica la
+    misma regla que al vender: un servicio con stock 0 es ilimitado y no
+    descontó nada.
+    """
+    if item.descuenta_stock is not None:
+        return bool(item.descuenta_stock)
+    es_servicio = (producto.tipo_unidad or "unidad") in Producto.TIPOS_UNIDAD_SERVICIO
+    return not (es_servicio and Decimal(producto.stock or 0) <= 0)
+
+
 def anular_venta(db: Session, venta: Venta, anulada_por: str, motivo) -> dict:
     """Anula una venta ACTIVA del turno abierto, revirtiendo todos sus efectos.
 
@@ -352,7 +366,7 @@ def anular_venta(db: Session, venta: Venta, anulada_por: str, motivo) -> dict:
         stock_total = Decimal("0")  # unidades devueltas (no ítems)
         for it in venta.items:
             producto = db.query(Producto).filter(Producto.id == it.producto_id).first()
-            if producto is None:
+            if producto is None or not _descuenta_stock(it, producto):
                 continue
             producto.stock = Decimal(producto.stock or 0) + Decimal(it.cantidad)
             producto.actualizado_en = now_utc()

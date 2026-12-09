@@ -567,7 +567,11 @@ def test_middleware_bloquea_escrituras_tras_72h_de_fallo(client, admin, monkeypa
 def test_alembic_marca_la_base_y_es_idempotente(client):
     from sqlalchemy import text
 
-    from app.migraciones_alembic import REVISION_BASE, aplicar_migraciones
+    from alembic.script import ScriptDirectory
+
+    from app.migraciones_alembic import _config, aplicar_migraciones
+
+    HEAD = ScriptDirectory.from_config(_config()).get_current_head()
 
     def revision():
         db = SessionLocal()
@@ -576,11 +580,11 @@ def test_alembic_marca_la_base_y_es_idempotente(client):
         finally:
             db.close()
 
-    # El arranque de la app ya la marcó en la revisión base.
-    assert revision() == REVISION_BASE
+    # El arranque de la app la marcó en la base y aplicó las pendientes.
+    assert revision() == HEAD
     # Correrlo de nuevo no rompe ni cambia nada (arranques sucesivos).
     aplicar_migraciones()
-    assert revision() == REVISION_BASE
+    assert revision() == HEAD
     # Una base de una versión anterior (sin tabla alembic_version) se adopta sin perder datos.
     db = SessionLocal()
     try:
@@ -590,7 +594,7 @@ def test_alembic_marca_la_base_y_es_idempotente(client):
     finally:
         db.close()
     aplicar_migraciones()
-    assert revision() == REVISION_BASE
+    assert revision() == HEAD
     db = SessionLocal()
     try:
         assert db.execute(text("SELECT COUNT(*) FROM usuarios")).scalar() == antes
@@ -621,3 +625,29 @@ def test_cantidades_absurdas_se_rechazan(client, admin):
     assert r.status_code == 422
     r = client.patch("/api/productos/00000000-0000-0000-0000-000000000000/stock?cantidad=1e400", headers=admin)
     assert r.status_code == 422
+
+
+def test_alembic_0002_agrega_descuenta_stock_a_una_base_vieja(client):
+    """Una base 1.4 (sin la columna) la recibe al migrar, sin perder ítems."""
+    from alembic import command
+    from sqlalchemy import inspect, text
+
+    from app.database import engine
+    from app.migraciones_alembic import _config, aplicar_migraciones
+
+    def columnas():
+        return {c["name"] for c in inspect(engine).get_columns("venta_items")}
+
+    def items():
+        db = SessionLocal()
+        try:
+            return db.execute(text("SELECT COUNT(*) FROM venta_items")).scalar()
+        finally:
+            db.close()
+
+    antes = items()
+    command.downgrade(_config(), "0001")
+    assert "descuenta_stock" not in columnas()
+    aplicar_migraciones()
+    assert "descuenta_stock" in columnas()
+    assert items() == antes
