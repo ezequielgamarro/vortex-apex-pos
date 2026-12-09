@@ -35,6 +35,7 @@ from app.schemas.venta import VentaCreate
 from app.services.caja_service import caja_abierta_de
 from app.services.errores import Conflicto, DatoInvalido, NoEncontrado
 from app.services.fechas import fin_dia_utc, inicio_dia_utc
+from app.services.texto import ESCAPE_LIKE, escapar_like
 
 # Precisión de la cantidad física que se descuenta de stock en ventas por peso
 # (p. ej. 3 decimales de kg). Definida por convención del modelo Numeric(12,3).
@@ -132,6 +133,8 @@ def registrar_venta(db: Session, usuario_id: int | None, venta: VentaCreate) -> 
             )
             if cliente_fk is None:
                 raise NoEncontrado("Cliente no encontrado para la cuenta corriente.")
+            if cliente_fk.activo is False:
+                raise DatoInvalido(f"El cliente '{cliente_fk.nombre}' está dado de baja: no se le puede fiar.")
             cliente_destino = cliente_fk.nombre
 
             # 1a) Validar y resolver TODOS los ítems antes de tocar la BD.
@@ -191,6 +194,11 @@ def registrar_venta(db: Session, usuario_id: int | None, venta: VentaCreate) -> 
             monto_abonado = Decimal(venta.paga_con)
             if monto_abonado <= 0 or monto_abonado < total_venta:
                 raise DatoInvalido("El monto ingresado no puede ser menor al total a pagar.")
+            # El vuelto lo calcula el backend: el que manda el cliente se ignora
+            # (uno incoherente quedaba guardado e impreso en el ticket).
+            vuelto = monto_abonado - total_venta
+        else:
+            vuelto = venta.vuelto
 
         # 2) Folio único (timestamp + sufijo aleatorio)
         folio = f"V-{datetime.now().strftime('%Y%m%d%H%M%S')}-{_uuid4_short()}"
@@ -203,7 +211,7 @@ def registrar_venta(db: Session, usuario_id: int | None, venta: VentaCreate) -> 
             metodo_pago=venta.metodo_pago,
             cliente=cliente_destino,
             paga_con=venta.paga_con,
-            vuelto=venta.vuelto,
+            vuelto=vuelto,
         )
         db.add(venta_nueva)
         db.flush()
@@ -273,7 +281,10 @@ def listar_ventas(
     if fecha_hasta:
         query = query.filter(Venta.fecha <= fin_dia_utc(fecha_hasta))
     if cliente:
-        query = query.filter(Venta.cliente.ilike(f"%{cliente}%"))
+        # % y _ del texto buscado son letras, no comodines.
+        query = query.filter(
+            Venta.cliente.ilike(f"%{escapar_like(cliente)}%", escape=ESCAPE_LIKE)
+        )
     return query.order_by(Venta.fecha.desc()).all()
 
 

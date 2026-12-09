@@ -5,6 +5,7 @@ from typing import List
 from sqlalchemy.orm import Session
 
 from app.models import Categoria
+from app.services.texto import ESCAPE_LIKE, escapar_like
 
 
 def listar_categorias(db: Session) -> List[Categoria]:
@@ -19,7 +20,11 @@ def crear_categoria(db: Session, nombre: str) -> Categoria:
     en lugar de duplicar.
     """
     nombre = nombre.strip()
-    existente = db.query(Categoria).filter(Categoria.nombre.ilike(nombre)).first()
+    existente = (
+        db.query(Categoria)
+        .filter(Categoria.nombre.ilike(escapar_like(nombre), escape=ESCAPE_LIKE))
+        .first()
+    )
     if existente is not None:
         return existente
     try:

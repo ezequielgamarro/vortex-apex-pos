@@ -387,15 +387,13 @@ def test_venta_efectivo_paga_con_justo_y_con_vuelto_ok(client, admin):
     assert D(r.json()["vuelto"]) == 50
 
 
-@pytest.mark.xfail(
-    reason="BUG: el vuelto no se valida: acepta vuelto absurdo (500 con paga_con-total=50) y lo imprime en el ticket",
-    strict=True,
-)
-def test_venta_vuelto_incoherente_con_paga_con_se_rechaza(client, admin):
+def test_venta_vuelto_lo_calcula_el_backend(client, admin):
+    """Un vuelto incoherente del cliente no llega al ticket: se recalcula."""
     p = _crear_producto(client, admin, precio="100", stock="10")
     _asegurar_caja(client, admin)
     r = _vender(client, admin, [_linea(p, 1)], paga_con="150", vuelto="500")
-    assert r.status_code in (400, 422), r.text
+    assert r.status_code == 201, r.text
+    assert D(r.json()["vuelto"]) == 50
 
 
 def test_venta_tarjeta_ignora_paga_con_menor_al_total(client, admin):
@@ -545,10 +543,6 @@ def test_venta_fiada_a_cliente_inexistente_404_y_no_descuenta(client, admin):
     assert _stock(client, admin, p["id"]) == 5
 
 
-@pytest.mark.xfail(
-    reason='BUG: se puede fiar a un cliente inactivo (ventas_service.registrar_venta no mira Cliente.activo)',
-    strict=True,
-)
 def test_venta_fiada_a_cliente_inactivo_se_rechaza(client, admin):
     p = _crear_producto(client, admin, stock="5")
     _asegurar_caja(client, admin)
@@ -565,10 +559,6 @@ def test_venta_fiada_a_cliente_inactivo_se_rechaza(client, admin):
     assert _stock(client, admin, p["id"]) == 5
 
 
-@pytest.mark.xfail(
-    reason="BUG: /ventas/{id}/detalle y /historial-detallado no devuelven `estado`: una venta anulada se ve como 'activa' (routers/ventas.py)",
-    strict=True,
-)
 def test_venta_anulada_figura_anulada_en_el_detalle_y_el_historial(client, admin):
     p = _crear_producto(client, admin, precio="100", stock="10")
     _asegurar_caja(client, admin)
@@ -591,10 +581,6 @@ def test_venta_anulada_ya_no_suma_al_esperado_de_la_caja(client, admin):
     assert D(_resumen(client, admin)["total_esperado"]) == 1000
 
 
-@pytest.mark.xfail(
-    reason="BUG: el filtro por cliente usa ilike sin escapar % y _ (ventas_service.listar_ventas): '_' actua como comodin",
-    strict=True,
-)
 def test_venta_filtro_cliente_trata_el_guion_bajo_y_porcentaje_como_texto(client, admin):
     token = uuid.uuid4().hex[:6]
     p = _crear_producto(client, admin, stock="10")
@@ -1417,3 +1403,13 @@ def test_configuracion_sin_token_401_y_cajero_no_cambia(client, cajero_a):
 def test_configuracion_body_no_json_422(client, admin):
     r = client.put("/api/configuracion", headers={**admin, "Content-Type": "application/json"}, content=b"no es json")
     assert r.status_code == 422
+
+
+def test_categoria_con_guion_bajo_no_se_confunde_con_otra(client, admin):
+    """'_' en el nombre es una letra: «Pack_1» y «PackX1» son categorías distintas."""
+    token = uuid.uuid4().hex[:6]
+    a = client.post("/api/categorias", headers=admin, json={"nombre": f"PackX1{token}"})
+    b = client.post("/api/categorias", headers=admin, json={"nombre": f"Pack_1{token}"})
+    assert a.status_code in (200, 201) and b.status_code in (200, 201), (a.text, b.text)
+    assert a.json()["id"] != b.json()["id"]
+    assert b.json()["nombre"] == f"Pack_1{token}"
