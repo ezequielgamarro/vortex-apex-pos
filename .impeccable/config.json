@@ -1,0 +1,13 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "design-system-font",
+        "value": "courier new",
+        "createdAt": "2026-12-09T01:32:30.507Z"
+      }
+    ]
+  }
+}
