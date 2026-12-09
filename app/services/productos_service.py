@@ -11,9 +11,12 @@ from decimal import Decimal, InvalidOperation
 from typing import List, Optional
 from uuid import UUID
 
+from pydantic import ValidationError
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.models import Producto, VentaItem, now_utc
+from app.schemas.producto import ProductoCreate
 from app.services.errores import Conflicto, DatoInvalido, NoEncontrado
 
 # Un texto que empieza con estos caracteres lo interpreta Excel como fórmula.
@@ -165,6 +168,13 @@ def ajustar_stock(db: Session, producto_id: UUID, cantidad: Decimal) -> Producto
     """
     try:
         producto = _obtener(db, producto_id)
+        if (
+            producto.tipo_unidad not in Producto.TIPOS_UNIDAD_CONTINUOS
+            and cantidad != cantidad.to_integral_value()
+        ):
+            raise DatoInvalido(
+                f"'{producto.nombre}' se cuenta por unidades: el ajuste tiene que ser un número entero."
+            )
         nuevo_stock = Decimal(producto.stock) + cantidad
         if nuevo_stock < 0:
             raise DatoInvalido(
@@ -181,12 +191,23 @@ def ajustar_stock(db: Session, producto_id: UUID, cantidad: Decimal) -> Producto
         raise
 
 
+def _commit_o_codigo_repetido(db: Session, codigo: str | None) -> None:
+    """Commit; si choca el UNIQUE del código de barras, Conflicto (409) claro."""
+    try:
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        if "codigo_barras" in str(exc.orig):
+            raise Conflicto(f"Ya existe un producto con el código de barras «{codigo}».")
+        raise
+
+
 def crear_producto(db: Session, datos: dict) -> Producto:
     """Registra un nuevo producto en el catálogo."""
     try:
         nuevo = Producto(**datos)
         db.add(nuevo)
-        db.commit()
+        _commit_o_codigo_repetido(db, datos.get("codigo_barras"))
         db.refresh(nuevo)
         return nuevo
     except Exception:
@@ -214,7 +235,7 @@ def editar_producto(db: Session, producto_id: UUID, datos: dict) -> Producto:
         for campo, valor in datos.items():
             setattr(target, campo, valor)
         target.actualizado_en = now_utc()
-        db.commit()
+        _commit_o_codigo_repetido(db, datos.get("codigo_barras"))
         db.refresh(target)
         return target
     except Exception:
@@ -295,6 +316,15 @@ def exportar_catalogo_xlsx(db: Session) -> bytes:
     return buffer.getvalue()
 
 
+def _mensaje_de_fila(e: Exception) -> str:
+    """Error legible de una fila (los de Pydantic traen campo y motivo)."""
+    if isinstance(e, ValidationError):
+        return "; ".join(
+            f"'{'.'.join(str(x) for x in err['loc'])}': {err['msg']}" for err in e.errors()
+        )
+    return str(e)
+
+
 def importar_filas(db: Session, filas: list) -> dict:
     """Carga masiva de catálogo desde las filas de un Excel (upsert por código).
 
@@ -329,11 +359,9 @@ def importar_filas(db: Session, filas: list) -> dict:
             if not any(c not in (None, "") for c in fila):
                 continue  # fila totalmente vacía
             try:
-                nombre = (
-                    (celda(fila, "nombre") or "").strip()
-                    if isinstance(celda(fila, "nombre"), str)
-                    else celda(fila, "nombre")
-                )
+                nombre = celda(fila, "nombre")
+                # Un nombre numérico en Excel (p. ej. 1234) llega como número.
+                nombre = str(nombre).strip() if nombre is not None else ""
                 if not nombre:
                     raise ValueError("'nombre' es obligatorio")
 
@@ -369,6 +397,11 @@ def importar_filas(db: Session, filas: list) -> dict:
                     not in ("0", "false", "False", "no", "NO", ""),
                 }
 
+                # Mismas reglas que el alta a mano (límites, negativos, nombre).
+                validado = ProductoCreate(codigo_barras=codigo, **datos)
+                codigo = validado.codigo_barras
+                datos = validado.model_dump(exclude={"codigo_barras"})
+
                 existente = (
                     db.query(Producto).filter(Producto.codigo_barras == codigo).first()
                     if codigo
@@ -388,7 +421,7 @@ def importar_filas(db: Session, filas: list) -> dict:
                 # la base (SQLAlchemyError) NO es culpa de la fila: corta la
                 # importación entera y se revierte abajo.
                 omitidos += 1
-                errores.append({"fila": num, "error": str(e)})
+                errores.append({"fila": num, "error": _mensaje_de_fila(e)})
 
         db.commit()
         return {
