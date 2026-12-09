@@ -13,17 +13,26 @@ import app.models  # noqa: F401  (registra todas las tablas en Base.metadata)
 target_metadata = Base.metadata
 
 
+def _configurar(connection) -> None:
+    context.configure(
+        connection=connection,
+        target_metadata=target_metadata,
+        # SQLite no soporta casi ningún ALTER: las migraciones futuras que
+        # cambien columnas se aplican reconstruyendo la tabla.
+        render_as_batch=True,
+    )
+    with context.begin_transaction():
+        context.run_migrations()
+
+
 def run_migrations_online() -> None:
+    # Un test puede pasar su propia conexión (otra base) en cfg.attributes.
+    externa = context.config.attributes.get("connection")
+    if externa is not None:
+        _configurar(externa)
+        return
     with engine.connect() as connection:
-        context.configure(
-            connection=connection,
-            target_metadata=target_metadata,
-            # SQLite no soporta casi ningún ALTER: las migraciones futuras que
-            # cambien columnas se aplican reconstruyendo la tabla.
-            render_as_batch=True,
-        )
-        with context.begin_transaction():
-            context.run_migrations()
+        _configurar(connection)
 
 
 run_migrations_online()
