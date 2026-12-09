@@ -60,7 +60,7 @@ class Settings(BaseSettings):
 
     # Metadatos de la aplicación
     APP_NAME: str = "Punto de Venta API"
-    APP_VERSION: str = "1.0.0"
+    APP_VERSION: str = "1.5.0"
     # Por defecto producción: en desarrollo se pone ENV=development en el .env
     # (habilita /docs). Un instalador sin .env queda en el modo seguro.
     ENV: str = "production"  # development | production
