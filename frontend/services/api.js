@@ -57,9 +57,35 @@ async function parseDetail(response) {
     const b = await response.json();
     // FastAPI devuelve el detalle de error en `detail` (string o lista).
     if (typeof b?.detail === 'string') return b.detail;
-    if (Array.isArray(b?.detail)) return b.detail.map((d) => d.msg || JSON.stringify(d)).join('; ');
+    if (Array.isArray(b?.detail)) return b.detail.map(errorDeCampo).join(' ');
   } catch (_) { /* vacío */ }
   return `Error ${response.status}`;
+}
+
+/**
+ * Traduce un error de validación de FastAPI/pydantic (422) a una frase para el
+ * cajero. Antes se mostraba el texto técnico en inglés ("String should match
+ * pattern '^(efectivo|...)$'").
+ */
+const NOMBRES_CAMPO = {
+  monto: 'el monto', monto_inicial: 'el monto inicial', monto_final: 'el monto contado',
+  metodo_pago: 'el método de pago', concepto: 'el concepto', tipo: 'el tipo',
+  cantidad: 'la cantidad', precio: 'el precio', precio_venta: 'el precio de venta',
+  nombre: 'el nombre', email: 'el email', password: 'la contraseña', codigo: 'el código',
+};
+
+function errorDeCampo(d) {
+  const campo = Array.isArray(d?.loc) ? d.loc[d.loc.length - 1] : null;
+  const nombre = NOMBRES_CAMPO[campo] || (campo ? `el campo «${campo}»` : 'un dato');
+  const tipo = String(d?.type || '');
+  if (tipo === 'missing') return `Falta completar ${nombre}.`;
+  if (tipo.startsWith('greater_than')) return `Revisá ${nombre}: tiene que ser mayor a ${d.ctx?.gt ?? d.ctx?.ge ?? 0}.`;
+  if (tipo.startsWith('less_than')) return `Revisá ${nombre}: es demasiado grande.`;
+  if (tipo.startsWith('string_too_short')) return `Completá ${nombre}.`;
+  if (tipo.startsWith('string_too_long')) return `Revisá ${nombre}: es demasiado largo.`;
+  if (tipo.startsWith('string_pattern') || tipo === 'enum' || tipo === 'literal_error') return `${nombre[0].toUpperCase()}${nombre.slice(1)} no es una opción válida.`;
+  if (tipo.includes('parsing') || tipo.endsWith('_type')) return `Revisá ${nombre}: el formato no es válido.`;
+  return `Revisá ${nombre}.`;
 }
 
 async function handleResponse(response) {
@@ -91,9 +117,7 @@ async function handleResponse(response) {
     throw err;
   }
 
-  if (response.status === 204) return null;
-  const text = await response.text();
-  return text ? JSON.parse(text) : null;
+  return leerCuerpo(response);
 }
 
 /**
@@ -105,22 +129,39 @@ async function handleResponse(response) {
  * @param {Object} options - { method, body, headers }
  */
 export async function authFetch(path, options = {}) {
-  const { method = 'GET', body, headers, auth = true } = options;
+  // fetch lanza TypeError cuando no hay servidor (backend apagado).
+  return handleResponse(await enviar(path, options));
+}
 
+/**
+ * Igual que authFetch pero SIN efectos globales: no cierra la sesión, no
+ * redirige y no dispara `licencia-vencida`. Para los scripts que deciden por
+ * su cuenta qué hacer con un 401/402 (login, setup, recuperar y guard).
+ * Lanza un Error con `.status` si la respuesta no es 2xx.
+ */
+export async function pedirSinEfectos(path, options = {}) {
+  const response = await enviar(path, options);
+  if (!response.ok) {
+    const err = new Error(await parseDetail(response));
+    err.status = response.status;
+    throw err;
+  }
+  return leerCuerpo(response);
+}
+
+async function enviar(path, { method = 'GET', body, headers, auth = true } = {}) {
   const config = { method, headers: buildHeaders(headers) };
   if (!auth) config.headers.delete('Authorization'); // rutas públicas (login)
-
   if (body !== undefined && body !== null) {
     config.body = typeof body === 'string' ? body : JSON.stringify(body);
   }
+  return fetch(`${baseUrl()}${path}`, config);
+}
 
-  try {
-    const response = await fetch(`${baseUrl()}${path}`, config);
-    return handleResponse(response);
-  } catch (err) {
-    // fetch lanza TypeError cuando no hay servidor (backend apagado).
-    throw err;
-  }
+async function leerCuerpo(response) {
+  if (response.status === 204) return null;
+  const text = await response.text();
+  return text ? JSON.parse(text) : null;
 }
 
 /**
@@ -140,7 +181,7 @@ export const api = {
   /* ---------- Productos ---------- */
   getProducts: (params = '') => authFetch(`/productos${params}`),
   getProduct: (id) => authFetch(`/productos/${id}`),
-  getByBarcode: (codigo) => authFetch(`/productos/codigo/${codigo}`),
+  getByBarcode: (codigo) => authFetch(`/productos/codigo/${encodeURIComponent(codigo)}`),
   lowStock: () => authFetch('/productos/bajo-stock'),
   createProduct: (data) => authFetch('/productos', { method: 'POST', body: data }),
   updateProduct: (id, data) => authFetch(`/productos/${id}`, { method: 'PATCH', body: data }),
@@ -231,8 +272,33 @@ export const api = {
   bestSelling: (since, until, limite = 10) =>
     authFetch(`/reportes/mas-vendidos?fecha_desde=${since}&fecha_hasta=${until}&limite=${limite}`),
 
-  /* ---------- Licencia SaaS ---------- */
+        /* ---------- Exportación total (respaldo de datos) ---------- */
+  // Descarga un .xlsx con TODAS las hojas de respaldo del negocio
+  // (Productos, Ventas, Caja, Clientes). Solo admin. Funciona aun con la
+  // licencia vencida: el backend NO bloquea este GET (principio de no
+  // secuestrar los datos del comercio).
+  exportarTodoExcel: async () => {
+    const token = getToken();
+    const res = await fetch(`${baseUrl()}/exportar-todo`, {
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+    });
+    if (!res.ok) throw new Error(await parseDetail(res));
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'respaldo_vortex_apex.xlsx';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  },
+
+    /* ---------- Licencia SaaS ---------- */
   licenciaEstado: () => authFetch('/licencia/estado'),
+  // Huella de ESTA máquina: el cliente la copia y la envía al proveedor.
+  licenciaHuella: () => authFetch('/licencia/huella'),
+  // Activa con un CÓDIGO FIRMADO por el proveedor (verificado con Ed25519).
   licenciaActivar: (data) =>
     authFetch('/licencia/activar', { method: 'POST', body: data }),
 };

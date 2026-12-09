@@ -1,0 +1,12 @@
+# Dependencias para correr las pruebas y construir el .exe (no van en el instalador).
+#   python -m venv app/.venv
+#   app/.venv/Scripts/pip install -r app/requirements-dev.txt
+#   app/.venv/Scripts/python -m pytest tests -q
+-r requirements.txt
+pytest==9.1.1
+pyinstaller>=6.0
+# Opcional: compila app/services/licencia_firma.py y licencia_service.py a
+# extensión nativa antes de empaquetar (ver tools_build/compilar_licencia_
+# cython.py). Requiere un compilador de C instalado; si falta, el build
+# sigue igual que siempre en Python puro (no es obligatorio instalar esto).
+cython>=3.3,<4.0

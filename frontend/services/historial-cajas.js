@@ -19,6 +19,7 @@
  */
 import { api } from './api.js';
 import { mostrarAlerta } from './ui.js';
+import { fechaServidor, fechaHoraLocal } from './fechas.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -28,12 +29,7 @@ const money = (n) =>
 
 /** Formatea un ISO datetime a fecha local DD/MM/AAAA HH:MM. */
 function fechaHora(iso) {
-  if (!iso) return '—';
-  const d = new Date(iso);
-  return d.toLocaleString('es-CL', {
-    day: '2-digit', month: '2-digit', year: 'numeric',
-    hour: '2-digit', minute: '2-digit',
-  });
+  return fechaHoraLocal(iso);
 }
 
 /** Escapa HTML para evitar inyección de datos no confiables. */
@@ -97,11 +93,16 @@ function renderHistorial(arqueos) {
         <button
           type="button"
           class="btn-primary !py-1 !px-3 text-xs gap-1.5"
-          onclick="imprimirResumenCaja('${esc(a.id)}')">
+          data-imprimir="${esc(a.id)}">
           <svg class="h-3 w-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4H7v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z"/></svg>
           <span>Imprimir</span>
         </button>
       </td>`;
+
+    // Listener en vez de `onclick` inline: la CSP no permite handlers inline.
+    tr.querySelector('[data-imprimir]')?.addEventListener('click', (e) =>
+      imprimirResumenCaja(e.currentTarget.dataset.imprimir)
+    );
 
     tbody.appendChild(tr);
   }
@@ -117,8 +118,8 @@ function renderHistorial(arqueos) {
  */
 function claveFechaISO(iso) {
   if (!iso) return '';
-  const d = new Date(iso);
-  if (isNaN(d)) return '';
+  const d = fechaServidor(iso);
+  if (!d) return '';
   const y = d.getFullYear();
   const m = String(d.getMonth() + 1).padStart(2, '0');
   const day = String(d.getDate()).padStart(2, '0');
@@ -151,7 +152,7 @@ function filtrarHistorial() {
   if (debeMostrar && !aviso) {
     const tr = document.createElement('tr');
     tr.dataset.sinResultados = '1';
-    tr.innerHTML = `<td colspan="7" class="text-center text-pos-text-body/60 py-8">Sin cajas cerradas en esa fecha.</td>`;
+    tr.innerHTML = `<td colspan="7" class="text-center text-pos-text-body/70 py-8">Sin cajas cerradas en esa fecha.</td>`;
     tbody.appendChild(tr);
   } else if (!debeMostrar && aviso) {
     aviso.remove();
@@ -220,8 +221,8 @@ function construirTicket(r) {
       <table class="tb-detalle">
         <tr><td class="t-izq">Fondo inicial</td><td class="t-der">${money(r.monto_inicial)}</td></tr>
         <tr><td class="t-izq">Ventas en efectivo</td><td class="t-der">${money(r.ventas_efectivo)}</td></tr>
-        <tr><td class="t-izq">Ingresos manuales</td><td class="t-der">+${money(r.ingresos_manuales)}</td></tr>
-        <tr><td class="t-izq">Egresos manuales</td><td class="t-der">-${money(r.egresos_manuales)}</td></tr>
+        <tr><td class="t-izq">Ingresos en efectivo</td><td class="t-der">+${money(r.ingresos_manuales)}</td></tr>
+        <tr><td class="t-izq">Egresos en efectivo</td><td class="t-der">-${money(r.egresos_manuales)}</td></tr>
       </table>
       <div class="t-sep">${'-'.repeat(32)}</div>
       <table class="tb-total">

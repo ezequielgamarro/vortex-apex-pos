@@ -16,6 +16,7 @@ import app.models  # noqa: F401  (efecto secundario intencional: registrar tabla
 from app.config import settings
 from app.database import Base, engine
 from app.dependencies import AuthError
+from app.services import errores
 from app.routers import (
     productos,
     ventas,
@@ -26,6 +27,8 @@ from app.routers import (
     cuentas,
     configuracion,
     licencia,
+    exportar,
+    setup,
 )
 
 
@@ -78,6 +81,18 @@ async def lifespan(app: FastAPI):
     from app.database import SessionLocal  # noqa: PLC0415
 
     logger = logging.getLogger("uvicorn.error")
+
+    # Crea (si falta) el secreto propio de esta instalación al arrancar, no
+    # recién cuando llega el primer inicio de sesión.
+    from app.config import obtener_secreto  # noqa: PLC0415
+
+    obtener_secreto()
+
+    # Respaldo ANTES de tocar el esquema (si pasaron más de ~20 h del último).
+    from app.services.backup import respaldar_si_corresponde  # noqa: PLC0415
+
+    respaldar_si_corresponde()
+
     try:
         Base.metadata.create_all(bind=engine)
         logger.info("Base de datos SQLite verificada y tablas sincronizadas.")
@@ -90,6 +105,11 @@ async def lifespan(app: FastAPI):
             run_light_migrations(_db)
         finally:
             _db.close()
+
+        # Migraciones versionadas (Alembic): base marcada + cambios futuros.
+        from app.migraciones_alembic import aplicar_migraciones  # noqa: PLC0415
+
+        aplicar_migraciones()
 
         # Siembra automática del administrador en base vacía (producción).
         from app.seed import crear_admin_si_hace_falta  # noqa: PLC0415
@@ -115,24 +135,29 @@ async def lifespan(app: FastAPI):
     engine.dispose()
 
 
+_es_desarrollo = settings.ENV.strip().lower() == "development"
+
 # Instancia de la aplicación
 app = FastAPI(
     title=settings.APP_NAME,
     description="Backend para sistema de punto de venta de quiosco/drugstore.",
     version=settings.APP_VERSION,
-    docs_url="/docs",
-    redoc_url="/redoc",
-    openapi_url="/openapi.json",
+    # La documentación interactiva describe toda la API: solo en desarrollo.
+    docs_url="/docs" if _es_desarrollo else None,
+    redoc_url="/redoc" if _es_desarrollo else None,
+    openapi_url="/openapi.json" if _es_desarrollo else None,
     lifespan=lifespan,
 )
 
-# Configuración de CORS (orígenes desde settings, evita cáscara dura)
+# Configuración de CORS: solo los orígenes de la propia app (ver
+# `Settings.cors_origins_list`). La sesión viaja en el header Authorization, no
+# en cookies, por eso no se habilitan credenciales.
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origins_list,
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_credentials=False,
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+    allow_headers=["Authorization", "Content-Type"],
 )
 
 
@@ -142,6 +167,13 @@ from app.middleware.licencia import LicenciaMiddleware  # noqa: E402
 
 app.add_middleware(LicenciaMiddleware)
 
+# Cabeceras de seguridad (CSP estricta, nosniff, anti-clickjacking). Se agrega
+# AL FINAL para que sea el middleware más externo y alcance TODAS las
+# respuestas, incluidas las de bloqueo por licencia (402) y los errores.
+from app.middleware.seguridad import CabecerasSeguridadMiddleware  # noqa: E402
+
+app.add_middleware(CabecerasSeguridadMiddleware)
+
 
 # Manejador de errores de autenticación/autorización
 @app.exception_handler(AuthError)
@@ -150,6 +182,25 @@ async def auth_error_handler(request: Request, exc: AuthError):
         status_code=exc.status_code,
         content={"detail": exc.detalle},
     )
+
+
+# Errores de negocio de los servicios → código HTTP. Un tipo nuevo de error se
+# agrega a este mapa, sin tocar los servicios ni los routers.
+_STATUS_ERROR_NEGOCIO = {
+    errores.DatoInvalido: 400,
+    errores.SinPermiso: 403,
+    errores.NoEncontrado: 404,
+    errores.Conflicto: 409,
+    errores.NoProcesable: 422,
+}
+
+
+@app.exception_handler(errores.ErrorDeNegocio)
+async def error_de_negocio_handler(request: Request, exc: errores.ErrorDeNegocio):
+    status_code = next(
+        (s for tipo, s in _STATUS_ERROR_NEGOCIO.items() if isinstance(exc, tipo)), 400
+    )
+    return JSONResponse(status_code=status_code, content={"detail": exc.detalle})
 
 
 # Manejador global de excepciones no controladas
@@ -171,7 +222,7 @@ async def unhandled_exception_handler(request: Request, exc: Exception):
 @app.get("/health", tags=["Health"])
 def health() -> dict:
     """Healthcheck interno para Electron / orquestadores."""
-    return {"status": "healthy", "env": settings.ENV}
+    return {"status": "healthy"}
 
 
 @app.get("/", tags=["Health"])
@@ -193,10 +244,14 @@ app.include_router(ventas.router, prefix=settings.API_PREFIX)
 app.include_router(arqueo.router, prefix=settings.API_PREFIX)
 app.include_router(reportes.router, prefix=settings.API_PREFIX)
 app.include_router(auth.router, prefix=settings.API_PREFIX)
+app.include_router(setup.router, prefix=settings.API_PREFIX)
 app.include_router(categorias.router, prefix=settings.API_PREFIX)
 app.include_router(cuentas.router, prefix=settings.API_PREFIX)
 app.include_router(configuracion.router, prefix=settings.API_PREFIX)
 app.include_router(licencia.router, prefix=settings.API_PREFIX)
+# Exportación total de datos (respaldo). GET -> NO se bloquea por licencia,
+# y NO vive bajo los prefijos bloqueados: disponible aun con licencia vencida.
+app.include_router(exportar.router, prefix=settings.API_PREFIX)
 
 # Servir la carpeta dist compilada si existe (permite resolver /dist/* directamente)
 _dist_dir = _ruta_dist()

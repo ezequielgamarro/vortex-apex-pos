@@ -10,6 +10,7 @@
  */
 import { api } from './api.js';
 import { mostrarAlerta } from './ui.js';
+import { fechaServidor } from './fechas.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -49,7 +50,7 @@ async function cargar() {
     actualizarPreview(nombreGuardado);
     const meta = $('neg-actualizado');
     if (meta && cfg?.actualizado_en) {
-      const fecha = new Date(cfg.actualizado_en).toLocaleString('es-CL');
+      const fecha = fechaServidor(cfg.actualizado_en)?.toLocaleString('es-CL') ?? '—';
       meta.textContent = `Última actualización: ${fecha}`;
       meta.classList.remove('hidden');
     }

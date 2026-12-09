@@ -11,31 +11,19 @@ Reglas de negocio:
   afecta a toda la instalación del comercio.
 """
 
-from datetime import datetime, timezone
-
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 
+from app.errors import detalle_error_interno
 from app.database import get_db
 from app.dependencies import get_current_user, requiere_rol, UsuarioActual
-from app.models import ConfiguracionNegocio
 from app.schemas.configuracion import ConfiguracionOut, ConfiguracionUpdate
+from app.services.configuracion_service import (
+    actualizar_nombre_negocio,
+    obtener_o_crear_configuracion,
+)
 
 router = APIRouter(prefix="/configuracion", tags=["Configuración"])
-
-
-def _obtener_o_crear(db: Session) -> ConfiguracionNegocio:
-    """Devuelve la fila singleton (id=1), creándola vacía si no existe.
-
-    Garantiza idempotencia: nunca hay más de una fila de configuración.
-    """
-    cfg = db.get(ConfiguracionNegocio, 1)
-    if cfg is None:
-        cfg = ConfiguracionNegocio(id=1, nombre="")
-        db.add(cfg)
-        db.commit()
-        db.refresh(cfg)
-    return cfg
 
 
 @router.get(
@@ -49,12 +37,11 @@ def obtener_configuracion(
 ):
     """Devuelve la configuración actual (nombre del negocio)."""
     try:
-        return _obtener_o_crear(db)
+        return obtener_o_crear_configuracion(db)
     except Exception as exc:  # pragma: no cover
-        db.rollback()
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Error al leer la configuración: {str(exc)}",
+            detail=detalle_error_interno("Error al leer la configuración", exc),
         )
 
 
@@ -70,15 +57,9 @@ def actualizar_configuracion(
 ):
     """Persiste el nombre del negocio. Solo el administrador puede cambiarlo."""
     try:
-        cfg = _obtener_o_crear(db)
-        cfg.nombre = datos.nombre
-        cfg.actualizado_en = datetime.now(timezone.utc).replace(tzinfo=None)
-        db.commit()
-        db.refresh(cfg)
-        return cfg
+        return actualizar_nombre_negocio(db, datos.nombre)
     except Exception as exc:  # pragma: no cover
-        db.rollback()
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Error al guardar la configuración: {str(exc)}",
+            detail=detalle_error_interno("Error al guardar la configuración", exc),
         )

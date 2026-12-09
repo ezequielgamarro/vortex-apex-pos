@@ -12,22 +12,21 @@ Endpoints:
     GET  /historial   -> Historial de arqueos ya cerrados.
     GET  /{arqueo_id}/resumen -> Detalle exhaustivo de un arqueo por su ID (cerrado o activo).
 
-El helper `_calcular_totales` evalúa la *ventana temporal* del arqueo para que
-los totales de una caja histórica jamás absorban ventas de turnos posteriores.
+El cálculo de totales (`_calcular_totales`) y el acceso a datos viven en
+`app/services/caja_service.py`; este router solo valida, llama al servicio y
+arma la respuesta.
 """
 
-from datetime import datetime
 from decimal import Decimal
 from typing import List, Optional
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, status
-from sqlalchemy import and_
 from sqlalchemy.orm import Session
 
+from app.errors import detalle_error_interno
 from app.database import get_db
 from app.dependencies import get_current_user, UsuarioActual
-from app.models import Arqueo, ArqueoMovimiento, Venta, now_utc
 from app.schemas.arqueo import (
     ArqueoApertura,
     IngresoEgresoCreate,
@@ -36,102 +35,21 @@ from app.schemas.arqueo import (
     ArqueoOut,
     CierreOut,
 )
+from app.services import caja_service
+from app.services.errores import ErrorDeNegocio
 
 router = APIRouter(prefix="/arqueo", tags=["Arqueo de Caja"])
 
-METODOS_EFECTIVO = {"efectivo"}
+
+def _es_admin(usuario: UsuarioActual) -> bool:
+    return usuario.rol == "admin"
 
 
-# ------------------------------------------------------------------
-# Helpers internos
-# ------------------------------------------------------------------
-def _obtener_caja_activa(db: Session) -> Arqueo:
-    """Obtiene la caja abierta vigente. Lanza 409 si no hay ninguna."""
-    caja = db.query(Arqueo).filter(Arqueo.estado == "abierto").first()
-    if caja is None:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail="No hay una caja abierta. Abre la caja primero.",
-        )
-    return caja
-
-
-def _calcular_totales(db: Session, caja: Arqueo) -> dict:
-    """Calcula los totales económicos de un arqueo (turno de caja).
-
-    Evalúa la VENTANA TEMPORAL del arqueo —no "todas las ventas del presente"—
-    para ser 100% retrocompatible con la caja activa y, a la vez, correcto para
-    cajas ya cerradas:
-
-      - Límite inferior: `fecha >= fecha_apertura` (ventas posteriores a la
-        apertura que pertenecen al turno).
-      - Límite superior: si `caja.fecha_cierre` existe (turno cerrado), la
-        consulta se acota a `fecha <= fecha_cierre`. Así un historial cerrado
-        jamás absorbe ventas de turnos posteriores. Si la caja sigue abierta
-        (`fecha_cierre is None`), NO se aplica límite superior — conservando el
-        comportamiento original de la caja en vivo.
-
-    Retorna el desglose: ventas en efectivo (las que "viven" en la gaveta),
-    ventas por otros medios (tarjeta/transferencia/mixto), fiado a cuenta
-    corriente y los movimientos manuales (ingresos/egresos) del turno.
-    """
-    # Filtro inicial del turno (desde su apertura) EXCLUYENDO anuladas:
-    # las ventas anuladas son soft-delete y no representan dinero real.
-    condiciones_ventas = [
-        Venta.fecha >= caja.fecha_apertura,
-        Venta.estado != "anulada",
-    ]
-
-    # Si la caja está cerrada, acotar la ventana por el cierre: las ventas
-    # registradas DESPUÉS de su fecha_cierre pertenecen a turnos siguientes.
-    if caja.fecha_cierre is not None:
-        condiciones_ventas.append(Venta.fecha <= caja.fecha_cierre)
-
-    ventas = db.query(Venta).filter(*condiciones_ventas).all()
-
-    ventas_efectivo = Decimal("0")
-    ventas_tarjeta = Decimal("0")
-    ventas_transferencia = Decimal("0")
-    ventas_mixto = Decimal("0")
-    # Fiado a cuenta corriente: importe registrado pero NO físico en gaveta.
-    ventas_credito = Decimal("0")
-
-    for v in ventas:
-        monto = Decimal(v.total)
-        if v.metodo_pago == "efectivo":
-            ventas_efectivo += monto
-        elif v.metodo_pago == "tarjeta":
-            ventas_tarjeta += monto
-        elif v.metodo_pago == "transferencia":
-            ventas_transferencia += monto
-        elif v.metodo_pago == "mixto":
-            ventas_mixto += monto
-        elif v.metodo_pago == "cuenta_corriente":
-            ventas_credito += monto
-
-    # "Otros medios": todo lo que NO son ventas al contado (y tampoco fiado).
-    otros_medios = ventas_tarjeta + ventas_transferencia + ventas_mixto
-
-    # Movimientos manuales del arqueo
-    total_ingresos = sum(
-        (Decimal(m.monto) for m in caja.movimientos if m.tipo == "ingreso"),
-        Decimal("0"),
+def _error_500(mensaje: str, exc: Exception) -> HTTPException:
+    return HTTPException(
+        status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+        detail=detalle_error_interno(mensaje, exc),
     )
-    total_egresos = sum(
-        (Decimal(m.monto) for m in caja.movimientos if m.tipo == "egreso"),
-        Decimal("0"),
-    )
-
-    return {
-        "ventas_efectivo": ventas_efectivo,
-        "ventas_tarjeta": ventas_tarjeta,
-        "ventas_transferencia": ventas_transferencia,
-        "ventas_mixto": ventas_mixto,
-        "ventas_credito": ventas_credito,
-        "otros_medios": otros_medios,
-        "ingresos_manuales": total_ingresos,
-        "egresos_manuales": total_egresos,
-    }
 
 
 # ------------------------------------------------------------------
@@ -150,33 +68,15 @@ def abrir_caja(
 ):
     """Abre la caja registradora con el monto inicial en efectivo.
 
-    Rechaza la operación si ya existe una caja abierta.
+    Rechaza la operación si el usuario ya tiene una caja abierta. La caja queda
+    a nombre de quien la abre.
     """
     try:
-        ya_abierta = db.query(Arqueo).filter(Arqueo.estado == "abierto").first()
-        if ya_abierta is not None:
-            raise HTTPException(
-                status_code=status.HTTP_409_CONFLICT,
-                detail="Ya existe una caja abierta. Ciérrala antes de abrir una nueva.",
-            )
-
-        nueva = Arqueo(
-            monto_inicial=apertura.monto_inicial,
-            estado="abierto",
-            observaciones_apertura=apertura.observaciones,
-        )
-        db.add(nueva)
-        db.commit()
-        db.refresh(nueva)
-        return nueva
-    except HTTPException:
+        return caja_service.abrir_caja(db, usuario.id, apertura)
+    except (HTTPException, ErrorDeNegocio):
         raise
     except Exception as exc:  # pragma: no cover
-        db.rollback()
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Error al abrir caja: {str(exc)}",
-        )
+        raise _error_500("Error al abrir caja", exc)
 
 
 # ------------------------------------------------------------------
@@ -195,26 +95,11 @@ def registrar_movimiento(
 ):
     """Registra una entrada (ingreso) o salida (egreso) manual en la caja activa."""
     try:
-        caja = _obtener_caja_activa(db)
-        nuevo = ArqueoMovimiento(
-            arqueo_id=caja.id,
-            tipo=movimiento.tipo,
-            monto=movimiento.monto,
-            concepto=movimiento.concepto,
-            metodo_pago=movimiento.metodo_pago,
-        )
-        db.add(nuevo)
-        db.commit()
-        db.refresh(nuevo)
-        return nuevo
-    except HTTPException:
+        return caja_service.registrar_movimiento(db, usuario.id, movimiento)
+    except (HTTPException, ErrorDeNegocio):
         raise
     except Exception as exc:  # pragma: no cover
-        db.rollback()
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Error al registrar movimiento: {str(exc)}",
-        )
+        raise _error_500("Error al registrar movimiento", exc)
 
 
 # ------------------------------------------------------------------
@@ -239,38 +124,13 @@ def cerrar_caja(
     y guarda la diferencia (sobrante/socotro).
     """
     try:
-        caja = _obtener_caja_activa(db)
-
-        monto_inicial = Decimal(caja.monto_inicial or 0)
-        totales = _calcular_totales(db, caja)
-
-        total_esperado = (
-            monto_inicial
-            + totales["ventas_efectivo"]
-            + totales["ingresos_manuales"]
-            - totales["egresos_manuales"]
-        )
-        if total_esperado < 0:
-            total_esperado = Decimal("0")
-
-        monto_final = cierre.monto_final
-        diferencia = monto_final - total_esperado
-        fecha_cierre = now_utc()
-
-        # Cerrar y persistir
-        caja.estado = "cerrado"
-        caja.fecha_cierre = fecha_cierre
-        caja.monto_esperado = total_esperado
-        caja.monto_real = monto_final
-        caja.diferencia = diferencia
-        caja.observaciones_cierre = cierre.observaciones
-        db.commit()
-
+        r = caja_service.cerrar_caja(db, usuario.id, cierre)
+        caja, totales = r["caja"], r["totales"]
         return CierreOut(
             arqueo_id=caja.id,
             fecha_apertura=caja.fecha_apertura,
             fecha_cierre=caja.fecha_cierre,
-            monto_inicial=monto_inicial,
+            monto_inicial=r["monto_inicial"],
             ventas_efectivo=totales["ventas_efectivo"],
             ventas_tarjeta=totales["ventas_tarjeta"],
             ventas_transferencia=totales["ventas_transferencia"],
@@ -279,19 +139,15 @@ def cerrar_caja(
             otros_medios=totales["otros_medios"],
             ingresos_manuales=totales["ingresos_manuales"],
             egresos_manuales=totales["egresos_manuales"],
-            total_esperado=total_esperado,
-            monto_final=monto_final,
-            diferencia=diferencia,
+            total_esperado=r["total_esperado"],
+            monto_final=cierre.monto_final,
+            diferencia=r["diferencia"],
             observaciones=cierre.observaciones,
         )
-    except HTTPException:
+    except (HTTPException, ErrorDeNegocio):
         raise
     except Exception as exc:  # pragma: no cover
-        db.rollback()
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Error al cerrar caja: {str(exc)}",
-        )
+        raise _error_500("Error al cerrar caja", exc)
 
 
 # ------------------------------------------------------------------
@@ -308,12 +164,9 @@ def caja_activa(
 ):
     """Devuelve la caja actualmente abierta, o null si no hay ninguna."""
     try:
-        return db.query(Arqueo).filter(Arqueo.estado == "abierto").first()
+        return caja_service.caja_abierta_de(db, usuario.id)
     except Exception as exc:  # pragma: no cover
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Error al consultar caja activa: {str(exc)}",
-        )
+        raise _error_500("Error al consultar caja activa", exc)
 
 
 def _serializar_resumen(caja: Arqueo, totales: dict) -> dict:
@@ -324,14 +177,7 @@ def _serializar_resumen(caja: Arqueo, totales: dict) -> dict:
     ambas rutas dupliquen el armado y deriven en contratos inconsistentes.
     """
     monto_inicial = Decimal(caja.monto_inicial or 0)
-    total_esperado = (
-        monto_inicial
-        + totales["ventas_efectivo"]
-        + totales["ingresos_manuales"]
-        - totales["egresos_manuales"]
-    )
-    if total_esperado < 0:
-        total_esperado = Decimal("0")
+    total_esperado = caja_service.calcular_total_esperado(monto_inicial, totales)
 
     return {
         "caja": {
@@ -381,6 +227,7 @@ def _serializar_resumen(caja: Arqueo, totales: dict) -> dict:
     }
 
 
+
 @router.get(
     "/resumen",
     summary="Resumen de la caja activa",
@@ -393,16 +240,12 @@ def resumen_caja(
     movimientos y desglose de las ventas del turno.
     """
     try:
-        caja = _obtener_caja_activa(db)
-        totales = _calcular_totales(db, caja)
+        caja, totales = caja_service.resumen_caja_activa(db, usuario.id)
         return _serializar_resumen(caja, totales)
-    except HTTPException:
+    except (HTTPException, ErrorDeNegocio):
         raise
     except Exception as exc:  # pragma: no cover
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Error al consultar resumen: {str(exc)}",
-        )
+        raise _error_500("Error al consultar resumen", exc)
 
 
 @router.get(
@@ -418,30 +261,21 @@ def resumen_arqueo_por_id(
 
     A diferencia de `GET /resumen` (que sólo atiende la caja ACTIVA), esta ruta
     permite consultar cualquier turno —concreto o histórico— mediante el helper
-    refactorizado `_calcular_totales`, que acota la ventana temporal por su
+    `_calcular_totales` del servicio, que acota la ventana temporal por su
     `fecha_apertura`/`fecha_cierre`. Es la pieza que alimenta el ticket de
     cierre imprimible del Historial de Cajas.
 
     Devuelve 404 si el arqueo no existe.
     """
     try:
-        caja = db.query(Arqueo).filter(Arqueo.id == arqueo_id).first()
-        if caja is None:
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail="Arqueo no encontrado.",
-            )
-
-        totales = _calcular_totales(db, caja)
+        caja, totales = caja_service.resumen_de_arqueo(
+            db, arqueo_id, usuario.id, _es_admin(usuario)
+        )
         return _serializar_resumen(caja, totales)
-    except HTTPException:
+    except (HTTPException, ErrorDeNegocio):
         raise
     except Exception as exc:  # pragma: no cover
-        db.rollback()
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Error al consultar el resumen del arqueo: {str(exc)}",
-        )
+        raise _error_500("Error al consultar el resumen del arqueo", exc)
 
 
 @router.get(
@@ -456,16 +290,6 @@ def historial_arqueos(
 ):
     """Devuelve los arqueos ya cerrados, ordenados del más reciente al más antiguo."""
     try:
-        limite = max(1, min(limite, 200))
-        return (
-            db.query(Arqueo)
-            .filter(Arqueo.estado == "cerrado")
-            .order_by(Arqueo.fecha_cierre.desc())
-            .limit(limite)
-            .all()
-        )
+        return caja_service.listar_historial(db, usuario.id, _es_admin(usuario), limite)
     except Exception as exc:  # pragma: no cover
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Error al consultar historial: {str(exc)}",
-        )
+        raise _error_500("Error al consultar historial", exc)
