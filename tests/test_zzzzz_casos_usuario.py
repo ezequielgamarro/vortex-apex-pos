@@ -1369,10 +1369,6 @@ def test_reporte_fechas_invalidas_o_faltantes_422(client, admin):
         assert r.status_code == 422, (params, r.text)
 
 
-@pytest.mark.xfail(
-    reason="BUG: con fecha_desde > fecha_hasta devuelve 200 con ceros en vez de avisar que el rango está invertido",
-    strict=True,
-)
 def test_reporte_rango_de_fechas_invertido_se_rechaza(client, admin):
     r = client.get(
         "/api/reportes/ventas",
@@ -1393,10 +1389,6 @@ def test_reporte_un_solo_dia_incluye_las_ventas_de_hoy(client, admin):
     assert desp["cantidad_ventas"] == antes["cantidad_ventas"] + 1
 
 
-@pytest.mark.xfail(
-    reason="BUG: reportes_service.resumen_ventas (reportes_service.py ~l.73) no filtra Venta.estado != 'anulada': una venta anulada sigue sumando al total vendido",
-    strict=True,
-)
 def test_reporte_venta_anulada_no_suma_en_el_resumen_de_ventas(client, admin):
     hoy = date.today().isoformat()
     p = _crear_producto(client, admin, precio="500", stock="10")
@@ -1410,10 +1402,6 @@ def test_reporte_venta_anulada_no_suma_en_el_resumen_de_ventas(client, admin):
     assert D(desp["por_metodo_pago"].get("tarjeta", 0)) == D(antes["por_metodo_pago"].get("tarjeta", 0))
 
 
-@pytest.mark.xfail(
-    reason="BUG: productos_mas_vendidos (reportes_service.py ~l.100) cuenta ítems de ventas anuladas",
-    strict=True,
-)
 def test_reporte_venta_anulada_no_suma_en_mas_vendidos(client, admin):
     hoy = date.today().isoformat()
     p = _crear_producto(client, admin, precio="500", stock="10")
@@ -1424,10 +1412,6 @@ def test_reporte_venta_anulada_no_suma_en_mas_vendidos(client, admin):
     assert p["id"].replace("-", "") not in [x["producto_id"].replace("-", "") for x in r.json()]
 
 
-@pytest.mark.xfail(
-    reason="BUG: dashboard (reportes_service.py ~l.200) suma ventas anuladas en serie, top y métodos de pago",
-    strict=True,
-)
 def test_reporte_venta_anulada_no_suma_en_el_dashboard(client, admin):
     hoy = date.today().isoformat()
     p = _crear_producto(client, admin, precio="500", stock="10")
