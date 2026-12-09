@@ -16,6 +16,7 @@ import app.models  # noqa: F401  (efecto secundario intencional: registrar tabla
 from app.config import settings
 from app.database import Base, engine
 from app.dependencies import AuthError
+from app.errors import detalle_error_interno
 from app.services import errores
 from app.routers import (
     productos,
@@ -81,6 +82,11 @@ async def lifespan(app: FastAPI):
     from app.database import SessionLocal  # noqa: PLC0415
 
     logger = logging.getLogger("uvicorn.error")
+
+    # Empaquetado no hay consola: el log va también a pos-backend.log.
+    from app.registro import configurar_log_archivo  # noqa: PLC0415
+
+    configurar_log_archivo()
 
     # Crea (si falta) el secreto propio de esta instalación al arrancar, no
     # recién cuando llega el primer inicio de sesión.
@@ -209,7 +215,7 @@ async def unhandled_exception_handler(request: Request, exc: Exception):
     """Devuelve un error 500 genérico sin filtrar detalles internos."""
     return JSONResponse(
         status_code=500,
-        content={"detail": "Error interno del servidor. Contacta al administrador."},
+        content={"detail": detalle_error_interno("Error interno del programa", exc)},
     )
 
 

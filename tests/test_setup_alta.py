@@ -7,6 +7,7 @@ y con un par de llaves Ed25519 de prueba: no hace falta la llave privada real.
     python -m pytest tests -q
 """
 
+import logging
 import os
 import tempfile
 from pathlib import Path
@@ -288,9 +289,28 @@ def test_error_interno_no_devuelve_detalle_tecnico(caplog):
         msg = detalle_error_interno(
             "Error al registrar la venta", RuntimeError("sqlite3: tabla secreta rota")
         )
-    assert msg == "Error al registrar la venta"
+    assert msg.startswith("Error al registrar la venta (código ")
     assert "secreta" not in msg
     assert "tabla secreta rota" in caplog.text  # el detalle queda en el log
+    # El código que ve el usuario es el mismo que queda en el log, y el
+    # mensaje dice dónde está el archivo (soporte a distancia).
+    codigo = msg.split("(código ")[1].split(")")[0]
+    assert f"[{codigo}]" in caplog.text
+    assert "pos-backend.log" in msg
+
+
+def test_el_log_del_backend_queda_en_un_archivo(client):
+    """Empaquetado no hay consola: el arranque deja pos-backend.log."""
+    from app.errors import detalle_error_interno
+    from app.registro import ruta_log
+
+    msg = detalle_error_interno("Prueba de registro", ValueError("detalle para soporte"))
+    codigo = msg.split("(código ")[1].split(")")[0]
+    for h in logging.getLogger("uvicorn.error").handlers:
+        h.flush()
+    texto = ruta_log().read_text(encoding="utf-8")
+    assert f"[{codigo}] Prueba de registro" in texto
+    assert "detalle para soporte" in texto
 
 
 # ---------------------------------------------------------------------------
